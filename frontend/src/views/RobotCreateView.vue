@@ -27,7 +27,8 @@ export default {
         const credentialsRes = await getCredentials()
         this.credentialOptions = credentialsRes.data.map(cred => ({
           value: cred.id,
-          text: `${cred.exchange.name} - ${cred.note}`
+          text: `${cred.exchange.name} - ${cred.note}`,
+          testNet: cred.test_net,
         }))
       } catch (error) {
         if (error.response) {

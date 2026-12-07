@@ -9,7 +9,11 @@
                 <span class="text-muted font-weight-light">{{ robot.exchangeNameZh }} {{ robot.pair }}</span>
             </router-link>
             <span class="ml-auto action-buttons">
-                <router-link :to="{ name: 'robot-update', params: { id: robot.robotId } }" class="mr-2">
+                <router-link
+                    :to="{ name: 'robot-update', params: { id: robot.robotId } }"
+                    class="mr-2"
+                    :data-robot-name="robot.name"
+                >
                     <b-icon-pencil-square></b-icon-pencil-square>
                 </router-link>
                 <a href="#" class="text-danger" @click="showMsgBox">

@@ -177,6 +177,24 @@
             </b-card-text>
           </b-card>
         </div>
+        <b-card class="mt-3" header="启用">
+          <b-form-group label="纸面类型:" label-for="id_paper_mode">
+            <b-form-select
+                id="id_paper_mode"
+                v-model="form.paperMode"
+                :options="paperModeOptions"
+            ></b-form-select>
+          </b-form-group>
+          <b-form-checkbox id="id_enable" v-model="form.enabled" name="enable">
+            启用
+          </b-form-checkbox>
+          <p v-if="selectedIsLive" class="text-muted small mt-2 mb-0">
+            当前凭证是实盘。启用前要先完成模拟和币安模拟盘。
+          </p>
+          <b-alert v-if="gateMessage" id="live-gate-error" class="mt-2 mb-0" show variant="danger">
+            {{ gateMessage }}
+          </b-alert>
+        </b-card>
         <b-button block type="submit" class="mt-3" variant="primary" :disabled="submitting">创建</b-button>
       </b-col>
     </b-row>
@@ -207,7 +225,14 @@ export default {
         quoteCurrency: '',
         targetCurrency: '',
         strategy: null,
+        enabled: false,
+        paperMode: '',
       },
+      paperModeOptions: [
+        {value: '', text: '不单独标记'},
+        {value: 'mock', text: '模拟'},
+        {value: 'demo', text: '币安模拟盘'},
+      ],
       marketTypeOptions: [
         {
           'value': null,
@@ -239,13 +264,23 @@ export default {
         },
       ],
       submitting: false,
-      formErrors: {}
+      formErrors: {},
+      gateMessage: '',
     }
+  },
+  computed: {
+    selectedIsLive() {
+      const selected = (this.credentialOptions || []).find(
+        (option) => option.value === this.form.credential
+      )
+      return Boolean(selected && selected.testNet === false)
+    },
   },
   methods: {
     async onSubmit(event) {
       event.preventDefault()
       this.submitting = true
+      this.gateMessage = ''
       let data = {
         "name": this.form.name,
         "credential": this.form.credential,
@@ -255,6 +290,8 @@ export default {
         "quote_currency": this.form.quoteCurrency,
         "strategy": this.form.strategy,
         "target_currency": this.form.targetCurrency,
+        "enabled": this.form.enabled,
+        "paper_mode": this.form.paperMode,
       }
       try {
         await createRobot(data)
@@ -274,6 +311,8 @@ export default {
           } else if (error.response.status === 400) {
             // form validation error
             this.formErrors = error.response.data
+            const enabledErrors = this.formErrors && this.formErrors.enabled
+            this.gateMessage = Array.isArray(enabledErrors) ? enabledErrors[0] : ''
           }
         } else {
           this.$bvToast.toast(error.message, {
