@@ -75,6 +75,18 @@ class BacktestViewSetTestCase(APITestCase):
         data.update(overrides)
         return data
 
+    def test_price_spec_direction_items_use_value_and_display(self):
+        direction = next(
+            item for item in PRICE_SPEC["parameters"] if item["code"] == "direction"
+        )
+        self.assertEqual(
+            direction["items"],
+            [
+                {"value": 1, "display": "做多"},
+                {"value": -1, "display": "做空"},
+            ],
+        )
+
     def test_collection_route_exists(self):
         self.assertEqual(self.list_url, "/api/v1/backtests/")
 
