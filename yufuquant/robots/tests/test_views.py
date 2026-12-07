@@ -460,6 +460,8 @@ class RobotViewSetTestCase(APITestCase):
         self.response_404(response)
 
     def test_retrieve_credential_key(self):
+        self.admin_user_credential.test_net = True
+        self.admin_user_credential.save(update_fields=["test_net"])
         robot = RobotFactory(credential=self.admin_user_credential)
         response = self.get(
             "api:robot-credential-key",

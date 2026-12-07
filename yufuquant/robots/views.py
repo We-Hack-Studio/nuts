@@ -6,6 +6,7 @@ from django.utils.decorators import method_decorator
 from drf_spectacular.utils import extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.pagination import LimitOffsetPagination
 from rest_framework.permissions import BasePermission, IsAdminUser
 from rest_framework.request import Request
@@ -15,6 +16,7 @@ from rest_framework.settings import api_settings
 from rest_framework_api_key.permissions import HasAPIKey
 
 from .models import Robot
+from .paper_gate import LIVE_ENABLE_MESSAGE, live_keys_allowed, record_paper_progress
 from .serializers import (
     AssetRecordSerializer,
     AssetRecordSnapSerializer,
@@ -128,6 +130,7 @@ class RobotViewSet(viewsets.ModelViewSet):
         now = timezone.now()
         robot.ping_time = now
         robot.save(update_fields=["ping_time"])
+        record_paper_progress(robot)
         return Response(
             {"pong": int(now.timestamp() * 1000)}, status=status.HTTP_200_OK
         )
@@ -185,6 +188,8 @@ class RobotViewSet(viewsets.ModelViewSet):
     )
     def retrieve_credential_key(self, request, *args, **kwargs) -> Response:
         robot = self.get_object()
+        if not live_keys_allowed(robot):
+            raise PermissionDenied(LIVE_ENABLE_MESSAGE)
         return Response(robot.credential.key, status=status.HTTP_200_OK)
 
     @extend_schema(

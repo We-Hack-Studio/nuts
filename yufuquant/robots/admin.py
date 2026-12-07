@@ -31,6 +31,7 @@ class RobotAdmin(admin.ModelAdmin):
         "pair",
         "market_type",
         "target_currency",
+        "paper_mode",
         "enabled",
         "start_time",
         "ping_time",
