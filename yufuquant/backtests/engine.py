@@ -1,16 +1,11 @@
-"""Run the documented limit-price strategy against candle closes.
+from typing import Any, Dict, List, Optional, Set, Tuple
 
-The strategy specification in ``docs/specification.md`` describes
-指定价格买入卖出 with ``entry_price``, ``exit_price``, ``direction`` and
-``amount``. A long enters when a close is at or below the entry limit and
-exits when a later close is at or above the exit limit. A short does the
-opposite. Fills use the limit price, not the close. This module does not
-talk to an exchange.
-"""
-
-from typing import Any, Dict, List, Optional, Tuple
-
-REQUIRED_CODES = ("entry_price", "exit_price", "direction", "amount")
+LIMIT_CODES = ("entry_price", "exit_price", "direction", "amount")
+BREAKOUT_CODES = ("lookback", "exit_lookback", "amount")
+LIMIT_MARKERS = ("entry_price", "exit_price", "direction")
+BREAKOUT_MARKERS = ("lookback", "exit_lookback", "stop_pct")
+KIND_LIMIT = "limit"
+KIND_BREAKOUT = "breakout"
 MAX_CANDLES = 2000
 
 Candle = Dict[str, Any]
@@ -23,17 +18,34 @@ class BacktestError(Exception):
         self.field = field
 
 
-def strategy_is_runnable(specification: Any) -> bool:
+def _parameter_codes(specification: Any) -> Optional[Set[str]]:
     if not isinstance(specification, dict):
-        return False
+        return None
     parameters = specification.get("parameters") or []
     if not isinstance(parameters, list):
-        return False
-    codes = set()
+        return None
+    codes: Set[str] = set()
     for item in parameters:
         if isinstance(item, dict) and item.get("code"):
-            codes.add(item["code"])
-    return set(REQUIRED_CODES).issubset(codes)
+            codes.add(str(item["code"]))
+    return codes
+
+
+def strategy_kind(specification: Any) -> Optional[str]:
+    codes = _parameter_codes(specification)
+    if codes is None:
+        return None
+    has_limit = set(LIMIT_CODES).issubset(codes)
+    has_breakout = set(BREAKOUT_CODES).issubset(codes)
+    if has_limit and not has_breakout:
+        return KIND_LIMIT
+    if has_breakout and not has_limit:
+        return KIND_BREAKOUT
+    return None
+
+
+def strategy_is_runnable(specification: Any) -> bool:
+    return strategy_kind(specification) is not None
 
 
 def defaults_from_specification(specification: Any) -> Dict[str, Any]:
@@ -55,11 +67,34 @@ def run_backtest(
     candles: List[Any],
     initial_capital: Any,
 ) -> Tuple[Parameters, List[Candle], Dict[str, Any]]:
-    normalized = _normalize_parameters(parameters)
+    if not isinstance(parameters, dict):
+        raise BacktestError("参数必须是 JSON 对象", "parameters")
+    if _is_mixed(parameters):
+        raise BacktestError("参数不能同时包含限价字段和突破字段", "parameters")
+    if _is_breakout(parameters):
+        normalized = _normalize_breakout_parameters(parameters)
+        simulate = _simulate_breakout
+    else:
+        normalized = _normalize_parameters(parameters)
+        simulate = _simulate
     capital = _positive_number(initial_capital, "初始资金", "initial_capital")
     series = _normalize_candles(candles)
-    result = _simulate(normalized, series, capital)
+    result = simulate(normalized, series, capital)
     return normalized, series, result
+
+
+def _is_mixed(parameters: Parameters) -> bool:
+    return _contains_any(parameters, LIMIT_MARKERS) and _contains_any(
+        parameters, BREAKOUT_MARKERS
+    )
+
+
+def _is_breakout(parameters: Parameters) -> bool:
+    return _contains_any(parameters, BREAKOUT_MARKERS)
+
+
+def _contains_any(parameters: Parameters, keys: Tuple[str, ...]) -> bool:
+    return any(key in parameters for key in keys)
 
 
 def _normalize_parameters(parameters: Any) -> Parameters:
@@ -75,6 +110,30 @@ def _normalize_parameters(parameters: Any) -> Parameters:
         "direction": direction,
         "amount": amount,
     }
+
+
+def _normalize_breakout_parameters(parameters: Parameters) -> Parameters:
+    lookback = _positive_int(parameters.get("lookback"), "回看根数")
+    exit_lookback = _positive_int(parameters.get("exit_lookback"), "出场回看")
+    amount = _positive_number(parameters.get("amount"), "数量", "parameters")
+    normalized: Parameters = {
+        "lookback": lookback,
+        "exit_lookback": exit_lookback,
+        "amount": amount,
+    }
+    stop_pct = _optional_stop(parameters)
+    if stop_pct is not None:
+        normalized["stop_pct"] = stop_pct
+    return normalized
+
+
+def _optional_stop(parameters: Parameters) -> Optional[float]:
+    if "stop_pct" not in parameters:
+        return None
+    value = parameters.get("stop_pct")
+    if value is None or value == "":
+        return None
+    return _positive_number(value, "止损百分比", "parameters")
 
 
 def _direction(value: Any) -> int:
@@ -101,6 +160,21 @@ def _positive_number(value: Any, label: str, field: str) -> float:
     if number <= 0:
         raise BacktestError("{}必须大于 0".format(label), field)
     return _num(number)
+
+
+def _positive_int(value: Any, label: str) -> int:
+    if value is None or value == "":
+        raise BacktestError("{}不能为空".format(label), "parameters")
+    if isinstance(value, bool):
+        raise BacktestError("{}必须是大于 0 的整数".format(label), "parameters")
+    try:
+        number = float(value)
+        whole = int(number)
+    except (TypeError, ValueError, OverflowError):
+        raise BacktestError("{}必须是大于 0 的整数".format(label), "parameters")
+    if number <= 0 or number != whole:
+        raise BacktestError("{}必须是大于 0 的整数".format(label), "parameters")
+    return whole
 
 
 def _normalize_candles(candles: Any) -> List[Candle]:
@@ -156,13 +230,99 @@ def _simulate(
             {"time": bar["time"], "equity": _num(_mark(cash, position, close))}
         )
 
+    return _summary(
+        "close_crosses_limit",
+        trades,
+        equity,
+        initial_capital,
+        skipped_entries,
+        position,
+    )
+
+
+def _simulate_breakout(
+    parameters: Parameters, candles: List[Candle], initial_capital: float
+) -> Dict[str, Any]:
+    lookback = int(parameters["lookback"])
+    exit_lookback = int(parameters["exit_lookback"])
+    amount = float(parameters["amount"])
+    stop_pct = parameters.get("stop_pct")
+    closes = [float(bar["close"]) for bar in candles]
+    cash = initial_capital
+    position: Optional[Dict[str, Any]] = None
+    trades: List[Dict[str, Any]] = []
+    equity: List[Dict[str, Any]] = []
+    skipped_entries = 0
+
+    for index, bar in enumerate(candles):
+        close = closes[index]
+        if position is not None and _exited_breakout(
+            closes,
+            index,
+            exit_lookback,
+            float(position["entry_price"]),
+            stop_pct,
+        ):
+            cash, trade = _close_position(cash, position, close, bar["time"])
+            trades.append(trade)
+            position = None
+        if position is None and _entered_breakout(closes, index, lookback):
+            if cash + 1e-9 < close * amount:
+                skipped_entries += 1
+            else:
+                cash, position = _open_position(
+                    cash, "long", close, amount, bar["time"]
+                )
+        equity.append(
+            {"time": bar["time"], "equity": _num(_mark(cash, position, close))}
+        )
+
+    return _summary(
+        "triggering_close",
+        trades,
+        equity,
+        initial_capital,
+        skipped_entries,
+        position,
+    )
+
+
+def _entered_breakout(closes: List[float], index: int, lookback: int) -> bool:
+    if index < lookback:
+        return False
+    return closes[index] > max(closes[index - lookback : index])
+
+
+def _exited_breakout(
+    closes: List[float],
+    index: int,
+    exit_lookback: int,
+    entry_price: float,
+    stop_pct: Optional[float],
+) -> bool:
+    close = closes[index]
+    if stop_pct is not None and close <= entry_price * (1 - float(stop_pct) / 100.0):
+        return True
+    if index < exit_lookback:
+        return False
+    return close < min(closes[index - exit_lookback : index])
+
+
+def _summary(
+    fill_rule: str,
+    trades: List[Dict[str, Any]],
+    equity: List[Dict[str, Any]],
+    initial_capital: float,
+    skipped_entries: int,
+    position: Optional[Dict[str, Any]],
+) -> Dict[str, Any]:
     final_equity = equity[-1]["equity"]
     realized = _num(sum(float(trade["pnl"]) for trade in trades))
     total_pnl = _num(final_equity - initial_capital)
     wins = len([trade for trade in trades if float(trade["pnl"]) > 0])
     losses = len([trade for trade in trades if float(trade["pnl"]) < 0])
     return {
-        "fill_rule": "close_crosses_limit",
+        "fill_rule": fill_rule,
         "trade_count": len(trades),
         "win_count": wins,
         "loss_count": losses,
@@ -194,7 +354,6 @@ def _should_exit(side: str, close: float, exit_price: float) -> bool:
 def _open_position(
     cash: float, side: str, entry: float, amount: float, opened_at: str
 ) -> Tuple[float, Dict[str, Any]]:
-    # A long pays the limit. A short receives the limit and buys it back later.
     if side == "long":
         cash -= entry * amount
     else:
