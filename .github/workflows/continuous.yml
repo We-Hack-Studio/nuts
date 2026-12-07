@@ -31,7 +31,12 @@ jobs:
 
       - name: Install Dependencies
         if: steps.poetry-cache.outputs.cache-hit != 'true'
-        run: poetry install
+        run: |
+          poetry env use python
+          # setuptools>=71 passes strip_trailing_zero to packaging.canonicalize_version.
+          # The lock installs packaging 20.4, which does not accept that argument.
+          poetry run pip install "setuptools==70.3.0"
+          poetry install
 
       - name: Lint with mypy
         run: poetry run mypy .
