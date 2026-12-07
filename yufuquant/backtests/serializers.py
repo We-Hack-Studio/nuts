@@ -3,13 +3,14 @@ from typing import Any, Dict
 from rest_framework import serializers
 
 from .engine import (
+    KIND_BREAKOUT,
     BacktestError,
     defaults_from_specification,
     run_backtest,
-    strategy_is_runnable,
+    strategy_kind,
 )
 from .models import Backtest
-from .sample import SAMPLE_CANDLES
+from .sample import BREAKOUT_SAMPLE_CANDLES, SAMPLE_CANDLES
 
 
 class BacktestSerializer(serializers.ModelSerializer):
@@ -38,12 +39,14 @@ class BacktestSerializer(serializers.ModelSerializer):
     def validate(self, attrs: Dict[str, Any]) -> Dict[str, Any]:
         strategy = attrs["strategy"]
         specification = strategy.specification or {}
-        if not strategy_is_runnable(specification):
+        kind = strategy_kind(specification)
+        if kind is None:
             raise serializers.ValidationError(
                 {
                     "strategy": (
-                        "该策略规范无法回测。控制台回测只运行包含 "
-                        "entry_price、exit_price、direction、amount 的指定价格策略。"
+                        "该策略规范无法回测。控制台回测只运行指定价格策略"
+                        "（entry_price、exit_price、direction、amount）"
+                        "或收盘突破策略（lookback、exit_lookback、amount）。"
                     )
                 }
             )
@@ -57,7 +60,10 @@ class BacktestSerializer(serializers.ModelSerializer):
         candles = attrs.get("candles", None)
         price_source = "request"
         if candles is None:
-            candles = SAMPLE_CANDLES
+            if kind == KIND_BREAKOUT:
+                candles = BREAKOUT_SAMPLE_CANDLES
+            else:
+                candles = SAMPLE_CANDLES
             price_source = "sample"
 
         try:
