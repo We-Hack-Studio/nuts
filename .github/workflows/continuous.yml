@@ -4,22 +4,23 @@ on: [ push ]
 
 jobs:
   ci:
-    runs-on: ubuntu-latest
+    # ubuntu-latest is Ubuntu 26.04, which has no Python 3.8 build.
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 1
 
       - name: Set up Python 3.8
-        uses: actions/setup-python@v2
+        uses: actions/setup-python@v7
         with:
-          python-version: 3.8
+          python-version: "3.8"
 
       - name: Install Poetry
         uses: Gr1N/setup-poetry@v3
 
       - name: Cache Poetry virtualenv
-        uses: actions/cache@v2
+        uses: actions/cache@v4
         id: poetry-cache
         with:
           path: ~/.cache/pypoetry/virtualenvs
@@ -48,7 +49,7 @@ jobs:
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/dev' # Running this job only for dev branch
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v7
 
       # Must set up Docker Buildx, otherwise `push` input in docker/build-push-action@v2 won't work.
       - name: Set up Docker Buildx
