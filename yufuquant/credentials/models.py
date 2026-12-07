@@ -8,6 +8,8 @@ from django.utils.translation import gettext_lazy as _
 from django_cryptography.fields import encrypt
 from robots.paper_gate import LIVE_FLIP_MESSAGE
 
+from .live_keys import LIVE_KEY_REUSE_MESSAGE, credential_reuses_other_mode
+
 
 class Credential(TimeStampedModel, models.Model):
     note = models.CharField(_("note"), max_length=30, blank=True)
@@ -49,12 +51,23 @@ class Credential(TimeStampedModel, models.Model):
         if self.robots.filter(enabled=True).exists():
             raise ValidationError({"test_net": LIVE_FLIP_MESSAGE})
 
+    def _reject_reused_api_key(self):
+        if credential_reuses_other_mode(
+            self.user_id,
+            self.test_net,
+            self.api_key,
+            exclude_pk=self.pk,
+        ):
+            raise ValidationError({"api_key": LIVE_KEY_REUSE_MESSAGE})
+
     def clean(self):
         super().clean()
         self._reject_enabled_live_flip()
+        self._reject_reused_api_key()
 
     def save(self, *args, **kwargs):
         self._reject_enabled_live_flip()
+        self._reject_reused_api_key()
         super().save(*args, **kwargs)
 
     @property

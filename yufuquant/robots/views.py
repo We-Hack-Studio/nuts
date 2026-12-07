@@ -16,7 +16,7 @@ from rest_framework.settings import api_settings
 from rest_framework_api_key.permissions import HasAPIKey
 
 from .models import Robot
-from .paper_gate import LIVE_ENABLE_MESSAGE, live_keys_allowed, record_paper_progress
+from .paper_gate import live_key_denial, record_paper_progress
 from .serializers import (
     AssetRecordSerializer,
     AssetRecordSnapSerializer,
@@ -136,6 +136,25 @@ class RobotViewSet(viewsets.ModelViewSet):
         )
 
     @extend_schema(
+        summary="Emergency-stop a robot",
+        description=(
+            "This persists enabled=false immediately and does not place an order."
+        ),
+    )
+    @action(
+        methods=["POST"],
+        detail=True,
+        url_path="emergencyStop",
+        url_name="emergency-stop",
+        permission_classes=[IsAdminUser],
+    )
+    def emergency_stop(self, request, *args, **kwargs) -> Response:
+        robot = self.get_object()
+        robot.enabled = False
+        robot.save()
+        return Response({"id": robot.pk, "enabled": False}, status=status.HTTP_200_OK)
+
+    @extend_schema(
         summary="Get robot strategy parameters",
     )
     @action(
@@ -188,8 +207,9 @@ class RobotViewSet(viewsets.ModelViewSet):
     )
     def retrieve_credential_key(self, request, *args, **kwargs) -> Response:
         robot = self.get_object()
-        if not live_keys_allowed(robot):
-            raise PermissionDenied(LIVE_ENABLE_MESSAGE)
+        reason = live_key_denial(robot)
+        if reason is not None:
+            raise PermissionDenied(reason)
         return Response(robot.credential.key, status=status.HTTP_200_OK)
 
     @extend_schema(
