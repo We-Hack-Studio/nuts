@@ -1,0 +1,9 @@
+{
+  "name": "verify-nuts",
+  "private": true,
+  "type": "module",
+  "description": "Playwright harness for the verify-nuts skill. Not a product dependency.",
+  "dependencies": {
+    "playwright": "^1.65.2"
+  }
+}
