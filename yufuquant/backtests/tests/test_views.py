@@ -32,7 +32,10 @@ PRICE_SPEC = {
             "type": "enum",
             "default": None,
             "editable": True,
-            "items": [[1, "做多"], [-1, "做空"]],
+            "items": [
+                {"value": 1, "display": "做多"},
+                {"value": -1, "display": "做空"},
+            ],
         },
         {
             "code": "amount",
