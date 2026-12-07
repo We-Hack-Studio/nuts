@@ -12,6 +12,9 @@
             </router-link>
           </h5>
           <div class="small text-muted">{{ strategy.brief }}</div>
+          <div class="mt-2">
+            <router-link :to="{ name: 'backtest', query: { strategy: strategy.id } }">回测</router-link>
+          </div>
         </b-media-body>
       </b-media>
     </div>

@@ -87,6 +87,7 @@ LOCAL_APPS = [
     "credentials.apps.CredentialsConfig",
     "exchanges.apps.ExchangesConfig",
     "strategies.apps.StrategiesConfig",
+    "backtests.apps.BacktestsConfig",
     "taskapp.celery.CeleryAppConfig",
 ]
 # https://docs.djangoproject.com/en/dev/ref/settings/#installed-apps

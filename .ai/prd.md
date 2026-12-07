@@ -81,6 +81,9 @@
     *   字段: `note`, `api_key` (Encrypted), `secret` (Encrypted), `passphrase` (Encrypted), `test_net`, `exchange` (ForeignKey to `Exchange`), `user` (ForeignKey to `User`)
 *   **`Strategy` (`strategies.models.Strategy`)**:
     *   字段: `name`, `brief`, `description`, `specification` (JSONField - 包含策略参数定义等)
+*   **`Backtest` (`backtests.models.Backtest`)**:
+    *   字段: `strategy` (ForeignKey to `Strategy`), `pair`, `parameters` (JSONField), `initial_capital`, `status`, `candles` (JSONField), `result` (JSONField，含盈亏、成交和权益曲线)
+    *   控制台回测运行规范中的指定价格策略（`entry_price`、`exit_price`、`direction`、`amount`），默认使用内置样例行情，不连接交易所
 *   **`Robot` (`robots.models.Robot`)**:
     *   字段: `name`, `pair`, `market_type` (Choices), `enabled`, `start_time`, `ping_time`, `credential` (ForeignKey to `Credential`), `strategy` (ForeignKey to `Strategy`), `strategy_parameters` (JSONField), `target_currency`, `base_currency`, `quote_currency`, `strategy_store` (JSONField), `position_store` (JSONField), `order_store` (JSONField)
 *   **`AssetRecord` (`robots.models.AssetRecord`)**:
@@ -112,6 +115,7 @@
 │   ├── exchanges/    # 交易所信息 App
 │   ├── robots/       # 机器人核心逻辑 App
 │   ├── strategies/   # 策略管理 App
+│   ├── backtests/    # 策略回测 App
 │   ├── streams/      # 数据流处理 App (?)
 │   ├── taskapp/      # Celery 任务 App
 │   ├── templates/    # Django 模板

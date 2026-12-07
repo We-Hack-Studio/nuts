@@ -45,4 +45,4 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [Strategies](./strategies.md) covers listing, creating, and opening a strategy, and the update/delete responses the API actually returns.
 - [Robots](./robots.md) covers the robot list, create form, and console. Fresh `init_db` cannot finish create.
 - [Credentials](./credentials.md) covers binding a fake test-net exchange credential from the 接入 page.
-- [Backtest](./backtest.md) is the product claim that has no route and no API. A run reports that failure.
+- [Backtest](./backtest.md) runs a price strategy from `#/backtest` and reads the saved result from `GET /api/v1/backtests/`.

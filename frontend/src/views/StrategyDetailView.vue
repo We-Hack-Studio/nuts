@@ -5,6 +5,11 @@
         <h3>{{ strategy.name }}</h3>
         <div class="mt-2 text-muted small">{{ strategy.brief }}</div>
         <div class="mt-3">{{ strategy.description }}</div>
+        <div class="mt-3" v-if="strategy.name">
+          <router-link :to="{ name: 'backtest', query: { strategy: $route.params.id } }">
+            <b-button variant="primary">回测此策略</b-button>
+          </router-link>
+        </div>
       </b-col>
     </b-row>
   </div>

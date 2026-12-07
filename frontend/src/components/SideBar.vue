@@ -42,6 +42,11 @@
       <span>策略</span>
     </b-nav-item>
 
+    <b-nav-item class="nav-link" :to="{ name: 'backtest' }">
+      <b-icon icon="bar-chart" class="mr-2"></b-icon>
+      <span>回测</span>
+    </b-nav-item>
+
     <!-- Divider -->
     <!-- <hr class="sidebar-divider"> -->
 
