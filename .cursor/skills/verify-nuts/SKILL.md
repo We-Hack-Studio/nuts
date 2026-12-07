@@ -1,6 +1,6 @@
 ---
 name: verify-nuts
-description: "Drive the 坚果量化 console (Vue) and its Django/DRF API the way a user does, and capture proof. Use when a change to We-Hack-Studio/nuts needs a local end-to-end check of login, strategies, robots, credentials, or the unimplemented backtest path."
+description: "Drive the 坚果量化 console (Vue) and its Django/DRF API the way a user does, and capture proof. Use when a change to We-Hack-Studio/nuts needs a local end-to-end check of login, strategies, robots, credentials, or backtests."
 ---
 
 # Verify 坚果量化
@@ -82,15 +82,16 @@ node .cursor/skills/verify-nuts/scripts/browser.mjs capture --text <file> --scre
 
 `save-token` writes the console token to `.cursor/skills/verify-nuts/.run/token`. Do not copy that file into artifacts.
 
-The visible navigation is `frontend/src/components/SideBar.vue` (机器人, 策略, 接入) and `frontend/src/components/TopBar.vue`. `NavBar.vue` is not mounted. The sidebar starts collapsed (`isToggled` is true) but the link text is still in the page. `#sidebarToggle` expands it so the brand `YUFU 量化` is visible.
+The visible navigation is `frontend/src/components/SideBar.vue` (机器人, 策略, 回测, 接入) and `frontend/src/components/TopBar.vue`. `NavBar.vue` is not mounted. The sidebar starts collapsed (`isToggled` is true) but the link text is still in the page. `#sidebarToggle` expands it so the brand `YUFU 量化` is visible.
 
 Prefer these handles:
 
 - Login heading text `坚果量化`, password field `input[type="password"]`, submit button role `button` name `登录`. The username field has no label; it is `input[type="text"]` on `#/login`.
-- Sidebar links, whose accessible names include the icon label: `cpu 机器人`, `graph up 策略`, `key 接入`. The visible words are 机器人, 策略, and 接入.
+- Sidebar links, whose accessible names include the icon label: `cpu 机器人`, `graph up 策略`, `bar chart 回测`, `key 接入`. The visible words are 机器人, 策略, 回测, and 接入.
 - Strategy create: `#id_name`, `#id_brief`, `#id_description`, `#textarea`, button `提交`.
 - Robot create: `#id_name`, `#id_credential`, `#id_pair`, `#idMarketType`, button `创建`.
 - Credential bind: `#id_exchange`, `#id_note`, `#id_api_key`, `#id_secret`, `#id_passphrase`, `#id_test_net`, button `绑定`.
+- Backtest run: `#id_strategy`, `#id_pair`, `#id_initial_capital`, `#id_entry_price`, `#id_exit_price`, `#id_direction`, `#id_amount`, button `开始回测`. `#id_strategy` takes the strategy name. `#id_direction` takes `做多` or `做空`.
 
 Read `features/README.md` before choosing a feature, then follow that feature file. Do not skip an entry point and report a different one as the same proof.
 
@@ -108,7 +109,7 @@ Do not put the auth token, exchange key, secret, or passphrase in an artifact. T
 
 The local seed password is the one in `_init_superuser.py`. Do not substitute a live exchange credential. Credential journeys use an obvious fake key, with `测试网` checked. The API stores it and does not call an exchange.
 
-Backtest has no console route and no API. A run of that feature reports the 404. Do not visit another page and call that a pass.
+Backtest proof is the `#/backtest` page after a run, plus `GET /api/v1/backtests/` with the console token. The page shows the sample result `总盈亏 10`. A 404 on that collection is a failure. Do not visit another page and call that a pass.
 
 ## Cleanup
 

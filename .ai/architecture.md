@@ -81,6 +81,7 @@ API 接口遵循 RESTful 风格（推测基于 Django REST Framework）。主要
 - `/api/credentials/`: 凭证管理
 - `/api/exchanges/`: 交易所信息
 - `/api/strategies/`: 策略管理
+- `/api/v1/backtests/`: 策略回测（创建即运行、列表、详情）。行情默认使用内置样例，不连接交易所
 - `/api/robots/`: 机器人管理（核心操作，如创建、启动、停止、获取状态）
 - `/api/auth/`: 用户认证 (登录、注册、token 获取/刷新)
 

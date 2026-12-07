@@ -9,6 +9,7 @@ import Account from "../views/Account";
 import StrategyListView from "../views/StrategyListView";
 import StrategyCreateView from "../views/StrategyAddView";
 import StrategyDetailView from "../views/StrategyDetailView";
+import BacktestView from "../views/BacktestView";
 import Vue from 'vue'
 
 Vue.use(VueRouter)
@@ -21,6 +22,7 @@ const routes = [
     {path: '/login', component: LoginView},
     {path: '/credential', name: 'credential', component: CredentialView},
     {path: '/account', component: Account},
+    {path: '/backtest', name: 'backtest', component: BacktestView},
     {path: '/strategy/list', name: 'strategy-list', component: StrategyListView},
     {path: '/strategy/add', name: 'strategy-add', component: StrategyCreateView},
     {path: '/strategy/:id', name: 'strategy-detail', component: StrategyDetailView},

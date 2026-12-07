@@ -1,3 +1,4 @@
+import backtests.views
 import credentials.views
 import exchanges.views
 import robots.views
@@ -15,6 +16,7 @@ router.register(
     strategies.views.StrategyViewSet,
     basename="strategy",
 )
+router.register("backtests", backtests.views.BacktestViewSet, basename="backtest")
 router.register("exchanges", exchanges.views.ExchangeViewSet, basename="exchange")
 router.register(
     "credentials", credentials.views.CredentialViewSet, basename="credential"
