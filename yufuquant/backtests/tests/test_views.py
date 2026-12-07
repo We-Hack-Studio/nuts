@@ -1,3 +1,5 @@
+from typing import Any, List, TypedDict
+
 from backtests.models import Backtest
 from backtests.sample import SAMPLE_CANDLES
 from backtests.tests.factories import BacktestFactory
@@ -8,7 +10,28 @@ from test_plus.test import APITestCase
 
 User = get_user_model()
 
-PRICE_SPEC = {
+
+class EnumItem(TypedDict):
+    value: int
+    display: str
+
+
+class PriceParameter(TypedDict, total=False):
+    code: str
+    name: str
+    type: str
+    default: Any
+    editable: bool
+    items: List[EnumItem]
+
+
+class PriceSpec(TypedDict):
+    specificationVersion: str
+    description: str
+    parameters: List[PriceParameter]
+
+
+PRICE_SPEC: PriceSpec = {
     "specificationVersion": "v1.0",
     "description": "指定价格买入卖出",
     "parameters": [
