@@ -1,3 +1,6 @@
+from typing import Optional
+
+from credentials.live_keys import LIVE_KEY_REUSE_MESSAGE, credential_reuses_other_mode
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
@@ -26,11 +29,20 @@ def gate_satisfied(user_id) -> bool:
     return bool(row and row.mock_completed_at and row.demo_completed_at)
 
 
-def live_keys_allowed(robot) -> bool:
+def live_key_denial(robot) -> Optional[str]:
     credential = robot.credential
     if credential.test_net:
-        return True
-    return gate_satisfied(credential.user_id)
+        return None
+    if credential_reuses_other_mode(
+        credential.user_id,
+        credential.test_net,
+        credential.api_key,
+        exclude_pk=credential.pk,
+    ):
+        return LIVE_KEY_REUSE_MESSAGE
+    if not gate_satisfied(credential.user_id):
+        return LIVE_ENABLE_MESSAGE
+    return None
 
 
 def previous_robot_state(robot_id):
@@ -55,13 +67,22 @@ def rejection_errors(credential, enabled, paper_mode, start_time, previous):
     if not credential.test_net and mode and mode != stored_mode:
         errors["paper_mode"] = PAPER_MODE_MESSAGE
     live = not credential.test_net
-    if live and not gate_satisfied(credential.user_id):
-        already_live = bool(
-            previous
-            and previous["enabled"]
-            and previous["credential__test_net"] is False
+    already_live = bool(
+        previous and previous["enabled"] and previous["credential__test_net"] is False
+    )
+    enabling = bool(enabled) and not already_live
+    if (
+        live
+        and enabling
+        and credential_reuses_other_mode(
+            credential.user_id,
+            credential.test_net,
+            credential.api_key,
+            exclude_pk=credential.pk,
         )
-        enabling = bool(enabled) and not already_live
+    ):
+        errors["enabled"] = LIVE_KEY_REUSE_MESSAGE
+    elif live and not gate_satisfied(credential.user_id):
         starting = bool(start_time) and not (previous and previous["start_time"])
         if enabling or starting:
             errors["enabled"] = LIVE_ENABLE_MESSAGE
