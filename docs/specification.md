@@ -107,11 +107,68 @@
 }
 ```
 
+示例文件 `yufuquant/scripts/fake/strategy-specification.json` 是指定价格策略。示例文件 `yufuquant/scripts/fake/close-breakout-specification.json` 是只做多的收盘突破策略。
+
 ## 控制台回测
 
-控制台用上面的指定价格参数做回测，不另建一套策略语言，也不连接交易所。
+控制台用策略参数做回测，不另建一套策略语言，也不连接交易所。可运行的规范是指定价格或收盘突破。两套参数编码都齐全时不能回测。
 
 策略参数里要有 `entry_price`、`exit_price`、`direction` 和 `amount`。`direction` 为 `1` 时做多：收盘价小于等于入场价时按入场价买入，之后收盘价大于等于出场价时按出场价卖出。`direction` 为 `-1` 时做空，两个比较方向相反。同一笔回测可以在平仓后再次进场。
 
-请求没有带 K 线时，使用内置样例收盘价。调用方也可以传入 `[{ "time": "...", "close": 100 }]`。成交规则是收盘价穿过限价，成交价用限价。
+请求没有带 K 线时，指定价格策略使用内置样例收盘价。调用方也可以传入 `[{ "time": "...", "close": 100 }]`。成交规则是收盘价穿过限价，成交价用限价。结果里的 `fill_rule` 是 `close_crosses_limit`。
+
+### 收盘突破
+
+收盘突破只做多，没有 `direction`。参数编码是 `lookback`、`exit_lookback` 和 `amount`。`stop_pct` 可以省略。当前这根 K 线的收盘价不进入比较窗口。
+
+`lookback` 和 `exit_lookback` 是大于 0 的整数。下标 `i` 满足 `i >= lookback` 才允许进场。下标 `i` 满足 `i >= exit_lookback` 才允许按新低出场。前面不够长的部分不是错误，也不产生信号。
+
+空仓且收盘价大于前 `lookback` 根收盘价的最大值时，按该收盘价买入 `amount`。等于最大值不进场。持仓且收盘价小于前 `exit_lookback` 根收盘价的最小值时，按该收盘价卖出。等于最小值不出场。
+
+`stop_pct` 省略、为 null 或空字符串时不止损。填写时它是大于 0 的百分比。止损价是入场价乘以 `1 - stop_pct / 100`。收盘价小于等于止损价时按该收盘价卖出，不按止损价成交。
+
+同一根 K 线先判断出场，再判断进场。成交价是触发信号的收盘价。结果里的 `fill_rule` 是 `triggering_close`。
+
+请求没有带 K 线时，收盘突破使用另一组内置样例。`lookback` 为 3、`exit_lookback` 为 2、`amount` 为 1 且不止损时，样例在 2024-02-04 以 103 进场，在 2024-02-07 以 104 出场。
+
+```json
+{
+  "specificationVersion": "v1.0",
+  "description": "收盘价向上突破近期最高价时做多，跌破近期最低价或触及止损时平仓。",
+  "parameters": [
+    {
+      "code": "lookback",
+      "name": "回看根数",
+      "type": "integer",
+      "description": "入场比较的前序收盘价根数，必须是大于 0 的整数。当前 K 线不计入窗口。",
+      "default": 3,
+      "editable": true
+    },
+    {
+      "code": "exit_lookback",
+      "name": "出场回看",
+      "type": "integer",
+      "description": "按新低出场时比较的前序收盘价根数，必须是大于 0 的整数。当前 K 线不计入窗口。",
+      "default": 2,
+      "editable": true
+    },
+    {
+      "code": "amount",
+      "name": "数量",
+      "type": "float",
+      "description": "订单数量，必须 >0",
+      "default": 1,
+      "editable": true
+    },
+    {
+      "code": "stop_pct",
+      "name": "止损百分比",
+      "type": "float",
+      "description": "止损百分比。省略或 null 表示不止损。",
+      "default": null,
+      "editable": true
+    }
+  ]
+}
+```
 

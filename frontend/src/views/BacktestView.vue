@@ -19,7 +19,7 @@
               </b-form-select>
             </b-form-group>
             <b-alert :show="Boolean(form.strategy) && !runnable" variant="warning">
-              该策略规范无法回测。控制台回测只运行包含入场价格、出场价格、方向和数量的指定价格策略。
+              该策略规范无法回测。控制台回测运行指定价格策略（入场价格、出场价格、方向、数量）或收盘突破策略（回看根数、出场回看、数量）。
             </b-alert>
             <b-form-group label="交易对：" label-for="id_pair">
               <b-form-input id="id_pair" v-model="form.pair" type="text" required></b-form-input>
@@ -33,7 +33,7 @@
                   required
               ></b-form-input>
             </b-form-group>
-            <template v-if="runnable">
+            <template v-if="strategyKind === 'limit'">
               <b-form-group label="入场价格：" label-for="id_entry_price">
                 <b-form-input
                     id="id_entry_price"
@@ -70,6 +70,44 @@
                     type="number"
                     step="any"
                     required
+                ></b-form-input>
+              </b-form-group>
+            </template>
+            <template v-else-if="strategyKind === 'breakout'">
+              <b-form-group label="回看根数：" label-for="id_lookback">
+                <b-form-input
+                    id="id_lookback"
+                    v-model="form.lookback"
+                    type="number"
+                    step="1"
+                    required
+                ></b-form-input>
+              </b-form-group>
+              <b-form-group label="出场回看：" label-for="id_exit_lookback">
+                <b-form-input
+                    id="id_exit_lookback"
+                    v-model="form.exit_lookback"
+                    type="number"
+                    step="1"
+                    required
+                ></b-form-input>
+              </b-form-group>
+              <b-form-group label="数量：" label-for="id_amount">
+                <b-form-input
+                    id="id_amount"
+                    v-model="form.amount"
+                    type="number"
+                    step="any"
+                    required
+                ></b-form-input>
+              </b-form-group>
+              <b-form-group label="止损百分比：" label-for="id_stop_pct">
+                <b-form-input
+                    id="id_stop_pct"
+                    v-model="form.stop_pct"
+                    type="number"
+                    step="any"
+                    placeholder="省略或留空表示不止损"
                 ></b-form-input>
               </b-form-group>
             </template>
@@ -155,7 +193,26 @@
 import {createBacktest, getBacktests} from '@/api/backtest';
 import {getStrategies} from '@/api/strategy';
 
-const PRICE_CODES = ['entry_price', 'exit_price', 'direction', 'amount'];
+const LIMIT_CODES = ['entry_price', 'exit_price', 'direction', 'amount'];
+const BREAKOUT_CODES = ['lookback', 'exit_lookback', 'amount'];
+
+function specificationCodes(strategy) {
+  const parameters = (strategy && strategy.specification && strategy.specification.parameters) || [];
+  return parameters.map(item => item && item.code);
+}
+
+function kindFromStrategy(strategy) {
+  const codes = specificationCodes(strategy);
+  const limit = LIMIT_CODES.every(code => codes.includes(code));
+  const breakout = BREAKOUT_CODES.every(code => codes.includes(code));
+  if (limit && !breakout) {
+    return 'limit';
+  }
+  if (breakout && !limit) {
+    return 'breakout';
+  }
+  return '';
+}
 
 function parseSpecification(value) {
   if (!value) {
@@ -229,6 +286,9 @@ export default {
         exit_price: '',
         direction: '',
         amount: '',
+        lookback: '',
+        exit_lookback: '',
+        stop_pct: '',
       },
     };
   },
@@ -236,13 +296,11 @@ export default {
     selectedStrategy() {
       return this.strategies.find(item => String(item.id) === String(this.form.strategy)) || null;
     },
+    strategyKind() {
+      return kindFromStrategy(this.selectedStrategy);
+    },
     runnable() {
-      if (!this.selectedStrategy) {
-        return false;
-      }
-      const parameters = (this.selectedStrategy.specification || {}).parameters || [];
-      const codes = parameters.map(item => item && item.code);
-      return PRICE_CODES.every(code => codes.includes(code));
+      return this.strategyKind !== '';
     },
     directionOptions() {
       const parameters = (this.selectedStrategy && this.selectedStrategy.specification.parameters) || [];
@@ -277,6 +335,9 @@ export default {
       this.form.exit_price = '';
       this.form.direction = '';
       this.form.amount = '';
+      this.form.lookback = '';
+      this.form.exit_lookback = '';
+      this.form.stop_pct = '';
       this.applyDefaults();
     },
     '$route.query.strategy'() {
@@ -382,6 +443,15 @@ export default {
         if (item.code === 'amount') {
           this.form.amount = item.default;
         }
+        if (item.code === 'lookback') {
+          this.form.lookback = item.default;
+        }
+        if (item.code === 'exit_lookback') {
+          this.form.exit_lookback = item.default;
+        }
+        if (item.code === 'stop_pct') {
+          this.form.stop_pct = item.default;
+        }
       });
     },
     async onSubmit(event) {
@@ -391,16 +461,30 @@ export default {
       }
       this.submitting = true;
       this.errorMessage = '';
-      const payload = {
-        strategy: Number(this.form.strategy),
-        pair: this.form.pair,
-        initial_capital: Number(this.form.initial_capital),
-        parameters: {
+      const parameters = this.strategyKind === 'breakout'
+        ? {
+          lookback: Number(this.form.lookback),
+          exit_lookback: Number(this.form.exit_lookback),
+          amount: Number(this.form.amount),
+        }
+        : {
           entry_price: Number(this.form.entry_price),
           exit_price: Number(this.form.exit_price),
           direction: Number(this.form.direction),
           amount: Number(this.form.amount),
-        },
+        };
+      if (
+        this.strategyKind === 'breakout'
+        && this.form.stop_pct !== ''
+        && this.form.stop_pct !== null
+      ) {
+        parameters.stop_pct = Number(this.form.stop_pct);
+      }
+      const payload = {
+        strategy: Number(this.form.strategy),
+        pair: this.form.pair,
+        initial_capital: Number(this.form.initial_capital),
+        parameters: parameters,
       };
       try {
         const created = await createBacktest(payload);
