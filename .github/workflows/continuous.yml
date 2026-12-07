@@ -4,22 +4,24 @@ on: [ push ]
 
 jobs:
   ci:
-    runs-on: ubuntu-latest
+    # ubuntu-latest is Ubuntu 26.04, which has no Python 3.8 build.
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 1
 
       - name: Set up Python 3.8
-        uses: actions/setup-python@v2
+        uses: actions/setup-python@v7
         with:
-          python-version: 3.8
+          python-version: "3.8"
 
       - name: Install Poetry
-        uses: Gr1N/setup-poetry@v3
+        # lock-version 1.0. Gr1N/setup-poetry@v3 fetches a removed installer and returns 404.
+        run: python -m pip install "poetry==1.1.15"
 
       - name: Cache Poetry virtualenv
-        uses: actions/cache@v2
+        uses: actions/cache@v4
         id: poetry-cache
         with:
           path: ~/.cache/pypoetry/virtualenvs
@@ -29,7 +31,13 @@ jobs:
 
       - name: Install Dependencies
         if: steps.poetry-cache.outputs.cache-hit != 'true'
-        run: poetry install
+        run: |
+          poetry env use python
+          # setuptools>=71 passes strip_trailing_zero to packaging.canonicalize_version.
+          # The lock installs packaging 20.4, which does not accept that argument.
+          # pip>=24.1 rejects celery 4.4.7 metadata: Requires-Dist: pytz (>dev).
+          poetry run pip install "pip==24.0" "setuptools==70.3.0"
+          poetry install
 
       - name: Lint with mypy
         run: poetry run mypy .
@@ -48,7 +56,7 @@ jobs:
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/dev' # Running this job only for dev branch
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v7
 
       # Must set up Docker Buildx, otherwise `push` input in docker/build-push-action@v2 won't work.
       - name: Set up Docker Buildx
