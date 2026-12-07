@@ -1,4 +1,5 @@
 from core.models import TimeStampedModel
+from django.conf import settings
 from django.db import models
 from django.utils.functional import cached_property
 from django.utils.translation import gettext_lazy as _
@@ -6,6 +7,7 @@ from jsonfield import JSONField
 from model_utils.choices import Choices
 
 from .managers import RobotManager
+from .paper_gate import PAPER_MODE_CHOICES
 
 
 # Why inherit models.Model?
@@ -45,6 +47,13 @@ class Robot(TimeStampedModel, models.Model):
     # for spots
     base_currency = models.CharField(_("base currency"), max_length=10, blank=True)
     quote_currency = models.CharField(_("quote currency"), max_length=10, blank=True)
+    paper_mode = models.CharField(
+        _("paper mode"),
+        max_length=8,
+        blank=True,
+        default="",
+        choices=PAPER_MODE_CHOICES,
+    )
 
     # store
     strategy_store = JSONField(
@@ -62,6 +71,21 @@ class Robot(TimeStampedModel, models.Model):
     class Meta:
         verbose_name = _("robot")
         verbose_name_plural = _("robots")
+
+    def clean(self):
+        super().clean()
+        from robots.paper_gate import enforce_model_save
+
+        enforce_model_save(self)
+
+    def save(self, *args, **kwargs):
+        from robots.paper_gate import enforce_model_save, stamp_start_time
+
+        enforce_model_save(self)
+        update_fields = stamp_start_time(self, kwargs.get("update_fields"))
+        if kwargs.get("update_fields") is not None:
+            kwargs["update_fields"] = update_fields
+        super().save(*args, **kwargs)
 
     @cached_property
     def duration(self):
@@ -94,6 +118,25 @@ class Robot(TimeStampedModel, models.Model):
         for parameter in spec["parameters"]:
             parameter["value"] = parameters[parameter["code"]]
         return spec
+
+
+class PaperVerification(TimeStampedModel, models.Model):
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        verbose_name=_("user"),
+        on_delete=models.CASCADE,
+        related_name="paper_verification",
+    )
+    mock_completed_at = models.DateTimeField(
+        _("mock completed at"), null=True, blank=True
+    )
+    demo_completed_at = models.DateTimeField(
+        _("demo completed at"), null=True, blank=True
+    )
+
+    class Meta:
+        verbose_name = _("paper verification")
+        verbose_name_plural = _("paper verifications")
 
 
 class AssetRecord(TimeStampedModel, models.Model):

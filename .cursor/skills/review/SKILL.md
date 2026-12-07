@@ -93,6 +93,7 @@ poetry run pytest yufuquant/users/tests/test_views.py
 poetry run pytest yufuquant/strategies/tests/test_views.py
 poetry run pytest yufuquant/credentials/tests/test_views.py
 poetry run pytest yufuquant/robots/tests/test_views.py
+poetry run pytest yufuquant/robots/tests/test_paper_gate.py
 poetry run pytest yufuquant/robots/tests/test_serializers.py
 poetry run pytest yufuquant/robots/tests/test_signals.py
 poetry run pytest yufuquant/robots/tests/test_tasks.py

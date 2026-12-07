@@ -60,4 +60,15 @@ class CredentialCreateSerializer(serializers.ModelSerializer):
 
 
 class CredentialUpdateSerializer(CredentialCreateSerializer):
-    pass
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if self.instance is None or not self.instance.test_net:
+            return attrs
+        test_net = attrs.get("test_net", self.instance.test_net)
+        if test_net:
+            return attrs
+        if self.instance.robots.filter(enabled=True).exists():
+            from robots.paper_gate import LIVE_FLIP_MESSAGE
+
+            raise serializers.ValidationError({"test_net": LIVE_FLIP_MESSAGE})
+        return attrs

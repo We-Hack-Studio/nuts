@@ -3,6 +3,7 @@ from rest_framework import serializers
 from rest_framework.serializers import FloatField
 
 from .models import AssetRecord, AssetRecordSnap, Robot
+from .paper_gate import gate_satisfied, previous_robot_state, rejection_errors
 
 
 class PercentageField(FloatField):
@@ -106,10 +107,46 @@ class RobotRetrieveSerializer(serializers.ModelSerializer):
             "test_net",
             "exchange",
             "market_type_display",
+            "paper_mode",
+            "paper_gate_satisfied",
         ]
+        extra_kwargs = {
+            "paper_mode": {"read_only": True},
+        }
+
+    paper_gate_satisfied = serializers.SerializerMethodField()
+
+    def get_paper_gate_satisfied(self, obj) -> bool:
+        credential = getattr(obj, "credential", None)
+        if credential is None:
+            return False
+        return gate_satisfied(credential.user_id)
 
 
-class RobotCreateSerializer(serializers.ModelSerializer):
+class RobotWriteSerializer(serializers.ModelSerializer):
+    def validate(self, attrs):
+        credential = attrs.get("credential")
+        if credential is None and self.instance is not None:
+            credential = self.instance.credential
+        if credential is None:
+            return attrs
+        enabled = attrs.get("enabled", getattr(self.instance, "enabled", False))
+        paper_mode = attrs.get("paper_mode", getattr(self.instance, "paper_mode", ""))
+        start_time = attrs.get("start_time", getattr(self.instance, "start_time", None))
+        robot_id = self.instance.pk if self.instance is not None else None
+        errors = rejection_errors(
+            credential,
+            enabled,
+            paper_mode,
+            start_time,
+            previous_robot_state(robot_id),
+        )
+        if errors:
+            raise serializers.ValidationError(errors)
+        return attrs
+
+
+class RobotCreateSerializer(RobotWriteSerializer):
     class Meta:
         model = Robot
         fields = [
@@ -117,6 +154,8 @@ class RobotCreateSerializer(serializers.ModelSerializer):
             "name",
             "pair",
             "market_type",
+            "enabled",
+            "paper_mode",
             "target_currency",
             "base_currency",
             "quote_currency",
@@ -130,15 +169,25 @@ class RobotCreateSerializer(serializers.ModelSerializer):
             "created_at",
             "modified_at",
         ]
+        extra_kwargs = {
+            "enabled": {"required": False},
+            "paper_mode": {"required": False, "allow_blank": True},
+        }
 
 
-class RobotUpdateSerializer(serializers.ModelSerializer):
+class RobotUpdateSerializer(RobotWriteSerializer):
     class Meta:
         model = Robot
         fields = [
             "id",
             "name",
+            "enabled",
+            "paper_mode",
         ]
+        extra_kwargs = {
+            "enabled": {"required": False},
+            "paper_mode": {"required": False, "allow_blank": True},
+        }
 
 
 class AssetRecordSnapSerializer(serializers.ModelSerializer):

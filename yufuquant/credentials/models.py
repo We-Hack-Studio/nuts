@@ -2,9 +2,11 @@ from typing import Dict
 
 from core.models import TimeStampedModel
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 from django_cryptography.fields import encrypt
+from robots.paper_gate import LIVE_FLIP_MESSAGE
 
 
 class Credential(TimeStampedModel, models.Model):
@@ -32,6 +34,28 @@ class Credential(TimeStampedModel, models.Model):
 
     def __str__(self):
         return self.note
+
+    def _reject_enabled_live_flip(self):
+        if not self.pk or self.test_net:
+            return
+        was_test_net = (
+            type(self)
+            .objects.filter(pk=self.pk)
+            .values_list("test_net", flat=True)
+            .first()
+        )
+        if not was_test_net:
+            return
+        if self.robots.filter(enabled=True).exists():
+            raise ValidationError({"test_net": LIVE_FLIP_MESSAGE})
+
+    def clean(self):
+        super().clean()
+        self._reject_enabled_live_flip()
+
+    def save(self, *args, **kwargs):
+        self._reject_enabled_live_flip()
+        super().save(*args, **kwargs)
 
     @property
     def key(self) -> Dict[str, str]:

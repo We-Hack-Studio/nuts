@@ -89,7 +89,8 @@ Prefer these handles:
 - Login heading text `坚果量化`, password field `input[type="password"]`, submit button role `button` name `登录`. The username field has no label; it is `input[type="text"]` on `#/login`.
 - Sidebar links, whose accessible names include the icon label: `cpu 机器人`, `graph up 策略`, `bar chart 回测`, `key 接入`. The visible words are 机器人, 策略, 回测, and 接入.
 - Strategy create: `#id_name`, `#id_brief`, `#id_description`, `#textarea`, button `提交`.
-- Robot create: `#id_name`, `#id_credential`, `#id_pair`, `#idMarketType`, button `创建`.
+- Robot create: `#id_name`, `#id_credential`, `#id_pair`, `#idMarketType`, `#id_paper_mode`, `#id_enable`, button `创建`. `#id_paper_mode` defaults to `不单独标记`. `#id_enable` is the checkbox whose label text is `启用`.
+- Robot update: `#id_name`, `#id_paper_mode`, `#id_enable`, button `更新`. The list pencil is `a[data-robot-name="<robot name>"]`.
 - Credential bind: `#id_exchange`, `#id_note`, `#id_api_key`, `#id_secret`, `#id_passphrase`, `#id_test_net`, button `绑定`.
 - Backtest run: `#id_strategy`, `#id_pair`, `#id_initial_capital`, `#id_entry_price`, `#id_exit_price`, `#id_direction`, `#id_amount`, button `开始回测`. `#id_strategy` takes the strategy name. `#id_direction` takes `做多` or `做空`.
 
