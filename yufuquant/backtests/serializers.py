@@ -5,13 +5,19 @@ from rest_framework import serializers
 from .engine import (
     KIND_BREAKDOWN,
     KIND_BREAKOUT,
+    KIND_FADE,
     BacktestError,
     defaults_from_specification,
     run_backtest,
     strategy_kind,
 )
 from .models import Backtest
-from .sample import BREAKDOWN_SAMPLE_CANDLES, BREAKOUT_SAMPLE_CANDLES, SAMPLE_CANDLES
+from .sample import (
+    BREAKDOWN_SAMPLE_CANDLES,
+    BREAKOUT_SAMPLE_CANDLES,
+    FADE_SAMPLE_CANDLES,
+    SAMPLE_CANDLES,
+)
 
 
 class BacktestSerializer(serializers.ModelSerializer):
@@ -47,8 +53,9 @@ class BacktestSerializer(serializers.ModelSerializer):
                     "strategy": (
                         "该策略规范无法回测。控制台回测只运行指定价格策略"
                         "（entry_price、exit_price、direction、amount）、"
-                        "收盘突破策略（lookback、exit_lookback、amount）"
-                        "或收盘跌破策略（lookback、exit_lookback、amount、trade_side）。"
+                        "收盘突破策略（lookback、exit_lookback、amount）、"
+                        "收盘跌破策略（lookback、exit_lookback、amount、trade_side）"
+                        "或收盘反向策略（lookback、exit_lookback、amount、fade）。"
                     )
                 }
             )
@@ -66,6 +73,8 @@ class BacktestSerializer(serializers.ModelSerializer):
                 candles = BREAKOUT_SAMPLE_CANDLES
             elif kind == KIND_BREAKDOWN:
                 candles = BREAKDOWN_SAMPLE_CANDLES
+            elif kind == KIND_FADE:
+                candles = FADE_SAMPLE_CANDLES
             else:
                 candles = SAMPLE_CANDLES
             price_source = "sample"
