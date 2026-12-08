@@ -3,11 +3,13 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 LIMIT_CODES = ("entry_price", "exit_price", "direction", "amount")
 BREAKOUT_CODES = ("lookback", "exit_lookback", "amount")
 LIMIT_MARKERS = ("entry_price", "exit_price", "direction")
-BREAKOUT_MARKERS = ("lookback", "exit_lookback", "stop_pct", "trade_side")
+BREAKOUT_MARKERS = ("lookback", "exit_lookback", "stop_pct", "trade_side", "fade")
 TRADE_SIDE_CODE = "trade_side"
+FADE_CODE = "fade"
 KIND_LIMIT = "limit"
 KIND_BREAKOUT = "breakout"
 KIND_BREAKDOWN = "breakdown"
+KIND_FADE = "fade"
 MAX_CANDLES = 2000
 
 Candle = Dict[str, Any]
@@ -40,16 +42,21 @@ def strategy_kind(specification: Any) -> Optional[str]:
     has_limit = set(LIMIT_CODES).issubset(codes)
     has_breakout = set(BREAKOUT_CODES).issubset(codes)
     has_trade_side = TRADE_SIDE_CODE in codes
-    if has_limit and (has_breakout or has_trade_side):
+    has_fade = FADE_CODE in codes
+    if has_limit and (has_breakout or has_trade_side or has_fade):
         return None
     if has_trade_side and not has_breakout:
         return None
-    if has_limit:
-        return KIND_LIMIT
+    if has_fade and not has_breakout:
+        return None
+    if has_fade and has_breakout:
+        return KIND_FADE
     if has_breakout and has_trade_side:
         return KIND_BREAKDOWN
     if has_breakout:
         return KIND_BREAKOUT
+    if has_limit:
+        return KIND_LIMIT
     return None
 
 
@@ -80,7 +87,10 @@ def run_backtest(
         raise BacktestError("参数必须是 JSON 对象", "parameters")
     if _is_mixed(parameters):
         raise BacktestError("参数不能同时包含限价字段和突破字段", "parameters")
-    if _is_breakout(parameters):
+    if "fade" in parameters:
+        normalized = _normalize_fade_parameters(parameters)
+        simulate = _simulate_fade
+    elif _is_breakout(parameters):
         normalized = _normalize_breakout_parameters(parameters)
         simulate = _simulate_breakout
     else:
@@ -133,6 +143,26 @@ def _normalize_breakout_parameters(parameters: Parameters) -> Parameters:
     }
     if side == "short":
         normalized["trade_side"] = "short"
+    stop_pct = _optional_stop(parameters)
+    if stop_pct is not None:
+        normalized["stop_pct"] = stop_pct
+    return normalized
+
+
+def _normalize_fade_parameters(parameters: Parameters) -> Parameters:
+    if parameters.get("fade") != "close":
+        raise BacktestError("fade 只能是 close", "parameters")
+    lookback = _positive_int(parameters.get("lookback"), "回看根数")
+    exit_lookback = _positive_int(parameters.get("exit_lookback"), "出场回看")
+    amount = _positive_number(parameters.get("amount"), "数量", "parameters")
+    side = _trade_side(parameters)
+    normalized: Parameters = {
+        "lookback": lookback,
+        "exit_lookback": exit_lookback,
+        "amount": amount,
+        "trade_side": side,
+        "fade": "close",
+    }
     stop_pct = _optional_stop(parameters)
     if stop_pct is not None:
         normalized["stop_pct"] = stop_pct
@@ -310,6 +340,89 @@ def _simulate_breakout(
         skipped_entries,
         position,
     )
+
+
+def _simulate_fade(
+    parameters: Parameters, candles: List[Candle], initial_capital: float
+) -> Dict[str, Any]:
+    lookback = int(parameters["lookback"])
+    exit_lookback = int(parameters["exit_lookback"])
+    amount = float(parameters["amount"])
+    stop_pct = parameters.get("stop_pct")
+    side = parameters["trade_side"]
+    closes = [float(bar["close"]) for bar in candles]
+    cash = initial_capital
+    position: Optional[Dict[str, Any]] = None
+    trades: List[Dict[str, Any]] = []
+    equity: List[Dict[str, Any]] = []
+    skipped_entries = 0
+
+    for index, bar in enumerate(candles):
+        close = closes[index]
+        if position is not None and _fade_exited(
+            closes,
+            index,
+            exit_lookback,
+            float(position["entry_price"]),
+            stop_pct,
+            side,
+        ):
+            cash, trade = _close_position(cash, position, close, bar["time"])
+            trades.append(trade)
+            position = None
+        if position is None and _fade_entered(closes, index, lookback, side):
+            if side == "long" and cash + 1e-9 < close * amount:
+                skipped_entries += 1
+            else:
+                cash, position = _open_position(cash, side, close, amount, bar["time"])
+        equity.append(
+            {"time": bar["time"], "equity": _num(_mark(cash, position, close))}
+        )
+
+    return _summary(
+        "triggering_close",
+        trades,
+        equity,
+        initial_capital,
+        skipped_entries,
+        position,
+    )
+
+
+def _fade_entered(closes: List[float], index: int, lookback: int, side: str) -> bool:
+    if index < lookback:
+        return False
+    window = closes[index - lookback : index]
+    close = closes[index]
+    if side == "long":
+        return close < min(window)
+    return close > max(window)
+
+
+def _fade_exited(
+    closes: List[float],
+    index: int,
+    exit_lookback: int,
+    entry_price: float,
+    stop_pct: Optional[float],
+    side: str,
+) -> bool:
+    close = closes[index]
+    if stop_pct is not None:
+        if side == "long" and close <= _num(
+            entry_price * (1 - float(stop_pct) / 100.0)
+        ):
+            return True
+        if side == "short" and close >= _num(
+            entry_price * (1 + float(stop_pct) / 100.0)
+        ):
+            return True
+    if index < exit_lookback:
+        return False
+    window = closes[index - exit_lookback : index]
+    if side == "long":
+        return close > max(window)
+    return close < min(window)
 
 
 def _entered_extreme(closes: List[float], index: int, lookback: int, side: str) -> bool:
