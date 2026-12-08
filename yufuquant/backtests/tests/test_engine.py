@@ -2,8 +2,20 @@ import json
 import unittest
 from pathlib import Path
 
-from backtests.engine import BacktestError, run_backtest, strategy_is_runnable
-from backtests.sample import BREAKOUT_SAMPLE_CANDLES, SAMPLE_CANDLES
+from backtests.engine import (
+    KIND_BREAKDOWN,
+    KIND_BREAKOUT,
+    KIND_LIMIT,
+    BacktestError,
+    run_backtest,
+    strategy_is_runnable,
+    strategy_kind,
+)
+from backtests.sample import (
+    BREAKDOWN_SAMPLE_CANDLES,
+    BREAKOUT_SAMPLE_CANDLES,
+    SAMPLE_CANDLES,
+)
 
 LONG_PARAMETERS = {
     "entry_price": 100,
@@ -419,3 +431,269 @@ class CloseBreakoutEngineTest(unittest.TestCase):
                 set(item),
                 {"code", "name", "type", "description", "default", "editable"},
             )
+
+
+def _short(lookback=2, exit_lookback=2, amount=1, stop_pct=None, include_stop=False):
+    parameters = _breakout(
+        lookback=lookback,
+        exit_lookback=exit_lookback,
+        amount=amount,
+        stop_pct=stop_pct,
+        include_stop=include_stop,
+    )
+    parameters["trade_side"] = "short"
+    return parameters
+
+
+class CloseBreakdownEngineTest(unittest.TestCase):
+    def test_short_round_trip(self):
+        normalized, _, result = _run(_short(), _bars([15, 14, 13, 12, 14]))
+
+        self.assertEqual(normalized["trade_side"], "short")
+        self.assertEqual(result["fill_rule"], "triggering_close")
+        self.assertEqual(result["trade_count"], 1)
+        self.assertEqual(result["total_pnl"], -1)
+        self.assertIsNone(result["open_position"])
+        self.assertEqual(
+            result["trades"],
+            [
+                {
+                    "opened_at": "t2",
+                    "closed_at": "t4",
+                    "side": "short",
+                    "entry_price": 13,
+                    "exit_price": 14,
+                    "amount": 1,
+                    "pnl": -1,
+                }
+            ],
+        )
+
+    def test_current_bar_is_outside_the_entry_window(self):
+        _, _, result = _run(_short(), _bars([5, 4, 3]))
+
+        self.assertEqual(result["trade_count"], 0)
+        self.assertEqual(result["open_position"]["side"], "short")
+        self.assertEqual(result["open_position"]["entry_price"], 3)
+        self.assertEqual(result["open_position"]["opened_at"], "t2")
+
+    def test_equal_low_does_not_enter(self):
+        _, _, result = _run(_short(), _bars([5, 4, 4]))
+
+        self.assertEqual(result["trade_count"], 0)
+        self.assertIsNone(result["open_position"])
+
+    def test_equal_high_does_not_exit(self):
+        _, _, result = _run(_short(lookback=1, exit_lookback=1), _bars([10, 9, 9]))
+
+        self.assertEqual(result["trade_count"], 0)
+        self.assertEqual(result["open_position"]["side"], "short")
+        self.assertEqual(result["open_position"]["entry_price"], 9)
+
+    def test_stop_fills_at_the_triggering_close(self):
+        _, _, result = _run(
+            _short(lookback=1, exit_lookback=50, stop_pct=10, include_stop=True),
+            _bars([110, 100, 110]),
+        )
+
+        self.assertEqual(result["trade_count"], 1)
+        self.assertEqual(result["fill_rule"], "triggering_close")
+        trade = result["trades"][0]
+        self.assertEqual(trade["side"], "short")
+        self.assertEqual(trade["entry_price"], 100)
+        self.assertEqual(trade["exit_price"], 110)
+        self.assertEqual(trade["pnl"], -10)
+        self.assertIsNone(result["open_position"])
+
+    def test_stop_beyond_the_level_still_fills_at_the_close(self):
+        _, _, result = _run(
+            _short(lookback=1, exit_lookback=50, stop_pct=10, include_stop=True),
+            _bars([110, 100, 115]),
+        )
+
+        trade = result["trades"][0]
+        self.assertEqual(trade["exit_price"], 115)
+        self.assertEqual(trade["pnl"], -15)
+
+    def test_missing_stop_leaves_the_short_open(self):
+        candles = _bars([110, 100, 110])
+        cases = (
+            _short(lookback=1, exit_lookback=50),
+            _short(lookback=1, exit_lookback=50, include_stop=True),
+            _short(lookback=1, exit_lookback=50, stop_pct="", include_stop=True),
+        )
+        for parameters in cases:
+            with self.subTest(stop_pct=parameters.get("stop_pct", "omitted")):
+                _, _, result = _run(parameters, candles)
+                self.assertEqual(result["trade_count"], 0)
+                self.assertEqual(result["open_position"]["side"], "short")
+                self.assertEqual(result["open_position"]["entry_price"], 100)
+
+    def test_profitable_short(self):
+        _, _, result = _run(_short(), _bars([10, 9, 8, 5, 6, 7]))
+
+        self.assertEqual(result["trade_count"], 1)
+        trade = result["trades"][0]
+        self.assertEqual(trade["entry_price"], 8)
+        self.assertEqual(trade["exit_price"], 7)
+        self.assertEqual(trade["pnl"], 1)
+        self.assertEqual(result["total_pnl"], 1)
+
+    def test_short_opens_without_long_cash_check(self):
+        _, _, result = _run(_short(), _bars([5, 4, 3]), capital=1)
+
+        self.assertEqual(result["skipped_entries"], 0)
+        self.assertEqual(result["open_position"]["side"], "short")
+        self.assertEqual(result["open_position"]["entry_price"], 3)
+        self.assertEqual(result["final_equity"], 1)
+
+    def test_sample_series_round_trip(self):
+        self.assertEqual(
+            [(bar["time"], bar["close"]) for bar in BREAKDOWN_SAMPLE_CANDLES],
+            [
+                ("2024-03-01T00:00:00Z", 100),
+                ("2024-03-02T00:00:00Z", 99),
+                ("2024-03-03T00:00:00Z", 98),
+                ("2024-03-04T00:00:00Z", 97),
+                ("2024-03-05T00:00:00Z", 90),
+                ("2024-03-06T00:00:00Z", 92),
+                ("2024-03-07T00:00:00Z", 96),
+                ("2024-03-08T00:00:00Z", 95),
+            ],
+        )
+        _, _, result = _run(
+            _short(lookback=3, exit_lookback=2),
+            BREAKDOWN_SAMPLE_CANDLES,
+        )
+        self.assertEqual(result["trade_count"], 1)
+        self.assertEqual(result["total_pnl"], 1)
+        self.assertEqual(result["final_equity"], 10001)
+        trade = result["trades"][0]
+        self.assertEqual(trade["opened_at"], "2024-03-04T00:00:00Z")
+        self.assertEqual(trade["closed_at"], "2024-03-07T00:00:00Z")
+        self.assertEqual(trade["entry_price"], 97)
+        self.assertEqual(trade["exit_price"], 96)
+        self.assertEqual(trade["pnl"], 1)
+        self.assertEqual(trade["side"], "short")
+        self.assertIsNone(result["open_position"])
+
+    def test_omitted_side_stays_long_breakout(self):
+        candles = _bars([10, 11, 12, 13, 11, 14, 15, 9])
+        normalized, _, result = _run(_breakout(), candles)
+        self.assertNotIn("trade_side", normalized)
+        self.assertEqual(result["total_pnl"], -6)
+        self.assertEqual(result["trade_count"], 2)
+        self.assertEqual(
+            [trade["side"] for trade in result["trades"]],
+            ["long", "long"],
+        )
+        self.assertEqual(result["trades"][0]["entry_price"], 12)
+        self.assertEqual(result["trades"][1]["entry_price"], 14)
+
+        for extra in ("long", None, ""):
+            with self.subTest(trade_side=extra):
+                parameters = _breakout()
+                parameters["trade_side"] = extra
+                again_normalized, _, again = _run(parameters, candles)
+                self.assertNotIn("trade_side", again_normalized)
+                self.assertEqual(again["trades"], result["trades"])
+                self.assertEqual(again["total_pnl"], -6)
+
+    def test_limit_sample_total_pnl_stays_10(self):
+        _, _, result = _run(LONG_PARAMETERS, SAMPLE_CANDLES)
+        self.assertEqual(result["total_pnl"], 10)
+        self.assertEqual(result["fill_rule"], "close_crosses_limit")
+
+    def test_rejects_bad_side_and_mixed_codes(self):
+        candles = _bars([10, 9, 8])
+        cases = [
+            {"lookback": 2, "exit_lookback": 2, "amount": 1, "trade_side": "up"},
+            {"lookback": 2, "exit_lookback": 2, "amount": 1, "trade_side": 1},
+            {"lookback": 2, "exit_lookback": 2, "amount": 1, "trade_side": -1},
+            {"lookback": 2, "exit_lookback": 2, "amount": 1, "trade_side": True},
+            {"lookback": 2, "exit_lookback": 2, "amount": 1, "trade_side": "SHORT"},
+            {"entry_price": 100, "trade_side": "short"},
+            {"direction": -1, "lookback": 2},
+        ]
+        for parameters in cases:
+            with self.subTest(parameters=parameters):
+                with self.assertRaises(BacktestError) as error:
+                    _run(parameters, candles)
+                self.assertEqual(error.exception.field, "parameters")
+
+    def test_strategy_kind_separates_breakdown_from_breakout(self):
+        def spec(codes):
+            return {"parameters": [{"code": code} for code in codes]}
+
+        breakout = spec(["lookback", "exit_lookback", "amount"])
+        self.assertEqual(strategy_kind(breakout), KIND_BREAKOUT)
+        self.assertTrue(strategy_is_runnable(breakout))
+        with_stop = spec(["lookback", "exit_lookback", "amount", "stop_pct"])
+        self.assertEqual(strategy_kind(with_stop), KIND_BREAKOUT)
+        self.assertTrue(strategy_is_runnable(with_stop))
+        breakdown = spec(["lookback", "exit_lookback", "amount", "trade_side"])
+        self.assertEqual(strategy_kind(breakdown), KIND_BREAKDOWN)
+        self.assertTrue(strategy_is_runnable(breakdown))
+        self.assertEqual(
+            strategy_kind(spec(["entry_price", "exit_price", "direction", "amount"])),
+            KIND_LIMIT,
+        )
+        self.assertIsNone(strategy_kind(spec(["trade_side"])))
+        self.assertFalse(strategy_is_runnable(spec(["trade_side"])))
+        limit_and_side = spec(
+            [
+                "entry_price",
+                "exit_price",
+                "direction",
+                "amount",
+                "trade_side",
+            ]
+        )
+        self.assertIsNone(strategy_kind(limit_and_side))
+        self.assertFalse(strategy_is_runnable(limit_and_side))
+        mixed = spec(
+            [
+                "entry_price",
+                "exit_price",
+                "direction",
+                "amount",
+                "lookback",
+                "exit_lookback",
+            ]
+        )
+        self.assertIsNone(strategy_kind(mixed))
+        self.assertFalse(strategy_is_runnable(mixed))
+
+    def test_close_breakdown_spec_file(self):
+        path = (
+            Path(__file__).resolve().parents[2]
+            / "scripts"
+            / "fake"
+            / "close-breakdown-specification.json"
+        )
+        specification = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(specification["specificationVersion"], "v1.0")
+        self.assertEqual(strategy_kind(specification), KIND_BREAKDOWN)
+        self.assertTrue(strategy_is_runnable(specification))
+        self.assertIn("收盘价跌破近期最低价时做空", specification["description"])
+        self.assertIn("新高", specification["description"])
+        self.assertIn("止损", specification["description"])
+        by_code = {item["code"]: item for item in specification["parameters"]}
+        self.assertEqual(
+            list(by_code),
+            ["lookback", "exit_lookback", "amount", "stop_pct", "trade_side"],
+        )
+        self.assertEqual(by_code["trade_side"]["default"], "short")
+        self.assertEqual(by_code["trade_side"]["type"], "enum")
+        self.assertEqual(
+            by_code["trade_side"]["items"],
+            [{"value": "short", "display": "做空"}],
+        )
+        self.assertIsNone(by_code["stop_pct"]["default"])
+        self.assertIn("省略", by_code["stop_pct"]["description"])
+        self.assertIn("null", by_code["stop_pct"]["description"])
+        for item in specification["parameters"]:
+            expected = {"code", "name", "type", "description", "default", "editable"}
+            if item["code"] == "trade_side":
+                expected.add("items")
+            self.assertEqual(set(item), expected)

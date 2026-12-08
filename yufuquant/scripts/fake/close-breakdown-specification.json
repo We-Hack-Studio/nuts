@@ -1,0 +1,52 @@
+{
+  "specificationVersion": "v1.0",
+  "description": "收盘价跌破近期最低价时做空，创近期新高或触及止损时平仓。",
+  "parameters": [
+    {
+      "code": "lookback",
+      "name": "回看根数",
+      "type": "integer",
+      "description": "入场比较的前序收盘价根数，必须是大于 0 的整数。当前 K 线不计入窗口。",
+      "default": 3,
+      "editable": true
+    },
+    {
+      "code": "exit_lookback",
+      "name": "出场回看",
+      "type": "integer",
+      "description": "按新高出场时比较的前序收盘价根数，必须是大于 0 的整数。当前 K 线不计入窗口。",
+      "default": 2,
+      "editable": true
+    },
+    {
+      "code": "amount",
+      "name": "数量",
+      "type": "float",
+      "description": "订单数量，必须 >0",
+      "default": 1,
+      "editable": true
+    },
+    {
+      "code": "stop_pct",
+      "name": "止损百分比",
+      "type": "float",
+      "description": "止损百分比。省略或 null 表示不止损。",
+      "default": null,
+      "editable": true
+    },
+    {
+      "code": "trade_side",
+      "name": "方向",
+      "type": "enum",
+      "description": "v1 只做空。short 表示收盘跌破。",
+      "default": "short",
+      "editable": true,
+      "items": [
+        {
+          "value": "short",
+          "display": "做空"
+        }
+      ]
+    }
+  ]
+}

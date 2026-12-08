@@ -107,11 +107,11 @@
 }
 ```
 
-示例文件 `yufuquant/scripts/fake/strategy-specification.json` 是指定价格策略。示例文件 `yufuquant/scripts/fake/close-breakout-specification.json` 是只做多的收盘突破策略。
+示例文件 `yufuquant/scripts/fake/strategy-specification.json` 是指定价格策略。示例文件 `yufuquant/scripts/fake/close-breakout-specification.json` 是只做多的收盘突破策略。示例文件 `yufuquant/scripts/fake/close-breakdown-specification.json` 是只做空的收盘跌破策略。
 
 ## 控制台回测
 
-控制台用策略参数做回测，不另建一套策略语言，也不连接交易所。可运行的规范是指定价格或收盘突破。两套参数编码都齐全时不能回测。
+控制台用策略参数做回测，不另建一套策略语言，也不连接交易所。可运行的规范是指定价格、收盘突破或收盘跌破。规范有 `lookback`、`exit_lookback` 和 `amount`，没有 `trade_side` 时，是收盘突破。再加上 `trade_side` 时，是收盘跌破。`lookback`、`exit_lookback`、`amount` 或 `trade_side` 与 `entry_price`、`exit_price`、`direction` 同时出现时不能回测。只有 `trade_side`、没有 `lookback`、`exit_lookback` 和 `amount` 时也不能回测。
 
 策略参数里要有 `entry_price`、`exit_price`、`direction` 和 `amount`。`direction` 为 `1` 时做多：收盘价小于等于入场价时按入场价买入，之后收盘价大于等于出场价时按出场价卖出。`direction` 为 `-1` 时做空，两个比较方向相反。同一笔回测可以在平仓后再次进场。
 
@@ -167,6 +167,77 @@
       "description": "止损百分比。省略或 null 表示不止损。",
       "default": null,
       "editable": true
+    }
+  ]
+}
+```
+
+### 收盘跌破
+
+收盘跌破是收盘突破的做空镜像。示例文件 v1 只做空。参数编码是 `lookback`、`exit_lookback`、`amount` 和 `trade_side`。`stop_pct` 可以省略。没有 `trade_side` 的 `lookback`、`exit_lookback`、`amount` 仍是只做多的收盘突破。加上 `trade_side` 后是收盘跌破。这些编码和 `entry_price`、`exit_price`、`direction` 同时出现时不能回测。
+
+请求参数里 `trade_side` 为 `short` 时做空。省略、null、空字符串或 `long` 按做多规则进场和出场，保存下来的参数里没有 `trade_side`。创建回测时先并入规范默认值。示例文件的默认值是 `short`，请求不带该字段时仍做空。
+
+当前这根 K 线的收盘价不进入比较窗口。`lookback` 和 `exit_lookback` 是大于 0 的整数。下标 `i` 满足 `i >= lookback` 才允许进场。下标 `i` 满足 `i >= exit_lookback` 才允许按新高出场。前面不够长的部分不是错误，也不产生信号。
+
+空仓且收盘价小于前 `lookback` 根收盘价的最小值时，按该收盘价卖出 `amount`。等于最小值不进场。持仓且收盘价大于前 `exit_lookback` 根收盘价的最大值时，按该收盘价买回。等于最大值不出场。
+
+`stop_pct` 省略、为 null 或空字符串时不止损。填写时它是大于 0 的百分比。止损价是入场价乘以 `1 + stop_pct / 100`。收盘价大于等于止损价时按该收盘价买回，不按止损价成交。
+
+同一根 K 线先判断出场，再判断进场。成交价是触发信号的收盘价。结果里的 `fill_rule` 是 `triggering_close`。盈亏是入场价减出场价，再乘以 `amount`。
+
+请求没有带 K 线时，收盘跌破使用另一组内置样例。`lookback` 为 3、`exit_lookback` 为 2、`amount` 为 1、`trade_side` 为 `short` 且不止损时，样例在 2024-03-04 以 97 进场，在 2024-03-07 以 96 出场，盈亏为 1。
+
+```json
+{
+  "specificationVersion": "v1.0",
+  "description": "收盘价跌破近期最低价时做空，创近期新高或触及止损时平仓。",
+  "parameters": [
+    {
+      "code": "lookback",
+      "name": "回看根数",
+      "type": "integer",
+      "description": "入场比较的前序收盘价根数，必须是大于 0 的整数。当前 K 线不计入窗口。",
+      "default": 3,
+      "editable": true
+    },
+    {
+      "code": "exit_lookback",
+      "name": "出场回看",
+      "type": "integer",
+      "description": "按新高出场时比较的前序收盘价根数，必须是大于 0 的整数。当前 K 线不计入窗口。",
+      "default": 2,
+      "editable": true
+    },
+    {
+      "code": "amount",
+      "name": "数量",
+      "type": "float",
+      "description": "订单数量，必须 >0",
+      "default": 1,
+      "editable": true
+    },
+    {
+      "code": "stop_pct",
+      "name": "止损百分比",
+      "type": "float",
+      "description": "止损百分比。省略或 null 表示不止损。",
+      "default": null,
+      "editable": true
+    },
+    {
+      "code": "trade_side",
+      "name": "方向",
+      "type": "enum",
+      "description": "v1 只做空。short 表示收盘跌破。",
+      "default": "short",
+      "editable": true,
+      "items": [
+        {
+          "value": "short",
+          "display": "做空"
+        }
+      ]
     }
   ]
 }
