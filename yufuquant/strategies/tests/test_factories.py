@@ -1,7 +1,6 @@
 import unittest
 
 from faker.providers.lorem.en_US import Provider
-
 from strategies.tests.factories import StrategyFactory
 
 
