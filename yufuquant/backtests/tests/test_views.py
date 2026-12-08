@@ -1,7 +1,9 @@
+import json
+from pathlib import Path
 from typing import Any, List, TypedDict
 
 from backtests.models import Backtest
-from backtests.sample import SAMPLE_CANDLES
+from backtests.sample import BREAKOUT_SAMPLE_CANDLES, SAMPLE_CANDLES
 from backtests.tests.factories import BacktestFactory
 from django.contrib.auth import get_user_model
 from freezegun import freeze_time
@@ -273,6 +275,86 @@ class BacktestViewSetTestCase(APITestCase):
         response = self.post(self.list_url, data=self._payload(strategy=999999))
         self.response_400(response)
         self.assertIn("strategy", response.data)
+        self.assertEqual(Backtest.objects.count(), 0)
+
+    def _breakout_specification(self):
+        path = (
+            Path(__file__).resolve().parents[2]
+            / "scripts"
+            / "fake"
+            / "close-breakout-specification.json"
+        )
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_create_breakout_uses_breakout_sample(self):
+        strategy = Strategy.objects.create(
+            name="突破策略",
+            specification=self._breakout_specification(),
+        )
+        self._login_admin()
+        response = self.post(
+            self.list_url,
+            data={
+                "strategy": strategy.pk,
+                "pair": "BTCUSDT",
+                "initial_capital": 10000,
+                "parameters": {
+                    "lookback": 3,
+                    "exit_lookback": 2,
+                    "amount": 1,
+                },
+            },
+        )
+        self.response_201(response)
+
+        self.assertEqual(response.data["status"], "succeeded")
+        self.assertEqual(response.data["candles"], BREAKOUT_SAMPLE_CANDLES)
+        self.assertNotEqual(response.data["candles"], SAMPLE_CANDLES)
+        result = response.data["result"]
+        self.assertEqual(result["price_source"], "sample")
+        self.assertEqual(result["fill_rule"], "triggering_close")
+        self.assertEqual(result["total_pnl"], 1)
+        self.assertEqual(result["final_equity"], 10001)
+        self.assertEqual(result["trade_count"], 1)
+        self.assertEqual(result["trades"][0]["opened_at"], "2024-02-04T00:00:00Z")
+        self.assertEqual(result["trades"][0]["closed_at"], "2024-02-07T00:00:00Z")
+        self.assertEqual(result["trades"][0]["entry_price"], 103)
+        self.assertEqual(result["trades"][0]["exit_price"], 104)
+        self.assertEqual(result["trades"][0]["pnl"], 1)
+        stored = Backtest.objects.get()
+        self.assertEqual(stored.result["total_pnl"], 1)
+        self.assertEqual(stored.candles[0]["time"], "2024-02-01T00:00:00Z")
+
+    def test_create_limit_without_candles_still_uses_price_sample(self):
+        self._login_admin()
+        response = self.post(self.list_url, data=self._payload())
+        self.response_201(response)
+        self.assertEqual(response.data["candles"], SAMPLE_CANDLES)
+        self.assertEqual(response.data["result"]["total_pnl"], 10)
+        self.assertEqual(response.data["result"]["fill_rule"], "close_crosses_limit")
+        self.assertEqual(response.data["result"]["price_source"], "sample")
+
+    def test_create_breakout_rejects_lookback_zero_without_saving(self):
+        strategy = Strategy.objects.create(
+            name="突破策略",
+            specification=self._breakout_specification(),
+        )
+        self._login_admin()
+        response = self.post(
+            self.list_url,
+            data={
+                "strategy": strategy.pk,
+                "pair": "BTCUSDT",
+                "initial_capital": 10000,
+                "parameters": {
+                    "lookback": 0,
+                    "exit_lookback": 2,
+                    "amount": 1,
+                },
+            },
+        )
+        self.response_400(response)
+        self.assertIn("parameters", response.data)
         self.assertEqual(Backtest.objects.count(), 0)
 
     def test_update_and_delete_are_not_allowed(self):
