@@ -4,7 +4,7 @@ from strategies.models import Strategy
 
 
 class StrategyFactory(DjangoModelFactory):
-    name = factory.Faker("word")
+    name = factory.Sequence(lambda n: "strategy-{}".format(n))
     description = factory.Faker("paragraph")
     specification = factory.LazyFunction(
         lambda: {

@@ -3,9 +3,11 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 LIMIT_CODES = ("entry_price", "exit_price", "direction", "amount")
 BREAKOUT_CODES = ("lookback", "exit_lookback", "amount")
 LIMIT_MARKERS = ("entry_price", "exit_price", "direction")
-BREAKOUT_MARKERS = ("lookback", "exit_lookback", "stop_pct")
+BREAKOUT_MARKERS = ("lookback", "exit_lookback", "stop_pct", "trade_side")
+TRADE_SIDE_CODE = "trade_side"
 KIND_LIMIT = "limit"
 KIND_BREAKOUT = "breakout"
+KIND_BREAKDOWN = "breakdown"
 MAX_CANDLES = 2000
 
 Candle = Dict[str, Any]
@@ -37,9 +39,16 @@ def strategy_kind(specification: Any) -> Optional[str]:
         return None
     has_limit = set(LIMIT_CODES).issubset(codes)
     has_breakout = set(BREAKOUT_CODES).issubset(codes)
-    if has_limit and not has_breakout:
+    has_trade_side = TRADE_SIDE_CODE in codes
+    if has_limit and (has_breakout or has_trade_side):
+        return None
+    if has_trade_side and not has_breakout:
+        return None
+    if has_limit:
         return KIND_LIMIT
-    if has_breakout and not has_limit:
+    if has_breakout and has_trade_side:
+        return KIND_BREAKDOWN
+    if has_breakout:
         return KIND_BREAKOUT
     return None
 
@@ -116,15 +125,31 @@ def _normalize_breakout_parameters(parameters: Parameters) -> Parameters:
     lookback = _positive_int(parameters.get("lookback"), "回看根数")
     exit_lookback = _positive_int(parameters.get("exit_lookback"), "出场回看")
     amount = _positive_number(parameters.get("amount"), "数量", "parameters")
+    side = _trade_side(parameters)
     normalized: Parameters = {
         "lookback": lookback,
         "exit_lookback": exit_lookback,
         "amount": amount,
     }
+    if side == "short":
+        normalized["trade_side"] = "short"
     stop_pct = _optional_stop(parameters)
     if stop_pct is not None:
         normalized["stop_pct"] = stop_pct
     return normalized
+
+
+def _trade_side(parameters: Parameters) -> str:
+    if "trade_side" not in parameters:
+        return "long"
+    value = parameters.get("trade_side")
+    if value is None or value == "":
+        return "long"
+    if value == "long":
+        return "long"
+    if value == "short":
+        return "short"
+    raise BacktestError("trade_side 只能是 long 或 short", "parameters")
 
 
 def _optional_stop(parameters: Parameters) -> Optional[float]:
@@ -247,6 +272,7 @@ def _simulate_breakout(
     exit_lookback = int(parameters["exit_lookback"])
     amount = float(parameters["amount"])
     stop_pct = parameters.get("stop_pct")
+    side = "short" if parameters.get("trade_side") == "short" else "long"
     closes = [float(bar["close"]) for bar in candles]
     cash = initial_capital
     position: Optional[Dict[str, Any]] = None
@@ -256,23 +282,22 @@ def _simulate_breakout(
 
     for index, bar in enumerate(candles):
         close = closes[index]
-        if position is not None and _exited_breakout(
+        if position is not None and _exited_extreme(
             closes,
             index,
             exit_lookback,
             float(position["entry_price"]),
             stop_pct,
+            side,
         ):
             cash, trade = _close_position(cash, position, close, bar["time"])
             trades.append(trade)
             position = None
-        if position is None and _entered_breakout(closes, index, lookback):
-            if cash + 1e-9 < close * amount:
+        if position is None and _entered_extreme(closes, index, lookback, side):
+            if side == "long" and cash + 1e-9 < close * amount:
                 skipped_entries += 1
             else:
-                cash, position = _open_position(
-                    cash, "long", close, amount, bar["time"]
-                )
+                cash, position = _open_position(cash, side, close, amount, bar["time"])
         equity.append(
             {"time": bar["time"], "equity": _num(_mark(cash, position, close))}
         )
@@ -287,25 +312,40 @@ def _simulate_breakout(
     )
 
 
-def _entered_breakout(closes: List[float], index: int, lookback: int) -> bool:
+def _entered_extreme(closes: List[float], index: int, lookback: int, side: str) -> bool:
     if index < lookback:
         return False
-    return closes[index] > max(closes[index - lookback : index])
+    window = closes[index - lookback : index]
+    close = closes[index]
+    if side == "long":
+        return close > max(window)
+    return close < min(window)
 
 
-def _exited_breakout(
+def _exited_extreme(
     closes: List[float],
     index: int,
     exit_lookback: int,
     entry_price: float,
     stop_pct: Optional[float],
+    side: str,
 ) -> bool:
     close = closes[index]
-    if stop_pct is not None and close <= entry_price * (1 - float(stop_pct) / 100.0):
-        return True
+    if stop_pct is not None:
+        if side == "long" and close <= _num(
+            entry_price * (1 - float(stop_pct) / 100.0)
+        ):
+            return True
+        if side == "short" and close >= _num(
+            entry_price * (1 + float(stop_pct) / 100.0)
+        ):
+            return True
     if index < exit_lookback:
         return False
-    return close < min(closes[index - exit_lookback : index])
+    window = closes[index - exit_lookback : index]
+    if side == "long":
+        return close < min(window)
+    return close > max(window)
 
 
 def _summary(

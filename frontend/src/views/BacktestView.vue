@@ -19,7 +19,7 @@
               </b-form-select>
             </b-form-group>
             <b-alert :show="Boolean(form.strategy) && !runnable" variant="warning">
-              该策略规范无法回测。控制台回测运行指定价格策略（入场价格、出场价格、方向、数量）或收盘突破策略（回看根数、出场回看、数量）。
+              该策略规范无法回测。控制台回测运行指定价格策略（入场价格、出场价格、方向、数量）、收盘突破策略（回看根数、出场回看、数量）或收盘跌破策略（回看根数、出场回看、数量、方向）。
             </b-alert>
             <b-form-group label="交易对：" label-for="id_pair">
               <b-form-input id="id_pair" v-model="form.pair" type="text" required></b-form-input>
@@ -73,7 +73,7 @@
                 ></b-form-input>
               </b-form-group>
             </template>
-            <template v-else-if="strategyKind === 'breakout'">
+            <template v-else-if="strategyKind === 'breakout' || strategyKind === 'breakdown'">
               <b-form-group label="回看根数：" label-for="id_lookback">
                 <b-form-input
                     id="id_lookback"
@@ -109,6 +109,21 @@
                     step="any"
                     placeholder="省略或留空表示不止损"
                 ></b-form-input>
+              </b-form-group>
+              <b-form-group
+                  v-if="strategyKind === 'breakdown'"
+                  label="方向："
+                  label-for="id_trade_side"
+              >
+                <b-form-select id="id_trade_side" v-model="form.trade_side" required>
+                  <b-form-select-option value="" disabled>请选择方向</b-form-select-option>
+                  <b-form-select-option
+                      v-for="option in tradeSideOptions"
+                      :key="option.value"
+                      :value="option.value"
+                  >{{ option.text }}
+                  </b-form-select-option>
+                </b-form-select>
               </b-form-group>
             </template>
             <b-button type="submit" variant="primary" :disabled="submitting || !runnable">开始回测</b-button>
@@ -205,10 +220,20 @@ function kindFromStrategy(strategy) {
   const codes = specificationCodes(strategy);
   const limit = LIMIT_CODES.every(code => codes.includes(code));
   const breakout = BREAKOUT_CODES.every(code => codes.includes(code));
-  if (limit && !breakout) {
+  const tradeSide = codes.includes('trade_side');
+  if (limit && (breakout || tradeSide)) {
+    return '';
+  }
+  if (tradeSide && !breakout) {
+    return '';
+  }
+  if (limit) {
     return 'limit';
   }
-  if (breakout && !limit) {
+  if (breakout && tradeSide) {
+    return 'breakdown';
+  }
+  if (breakout) {
     return 'breakout';
   }
   return '';
@@ -289,6 +314,7 @@ export default {
         lookback: '',
         exit_lookback: '',
         stop_pct: '',
+        trade_side: '',
       },
     };
   },
@@ -306,6 +332,20 @@ export default {
       const parameters = (this.selectedStrategy && this.selectedStrategy.specification.parameters) || [];
       const direction = parameters.find(item => item.code === 'direction');
       const items = (direction && direction.items) || [[1, '做多'], [-1, '做空']];
+      return items.map(item => {
+        if (Array.isArray(item)) {
+          return {value: String(item[0]), text: String(item[1])};
+        }
+        return {
+          value: String(item.value),
+          text: String(item.display || item.text || item.value),
+        };
+      });
+    },
+    tradeSideOptions() {
+      const parameters = (this.selectedStrategy && this.selectedStrategy.specification.parameters) || [];
+      const tradeSide = parameters.find(item => item.code === 'trade_side');
+      const items = (tradeSide && tradeSide.items) || [['short', '做空']];
       return items.map(item => {
         if (Array.isArray(item)) {
           return {value: String(item[0]), text: String(item[1])};
@@ -338,6 +378,7 @@ export default {
       this.form.lookback = '';
       this.form.exit_lookback = '';
       this.form.stop_pct = '';
+      this.form.trade_side = '';
       this.applyDefaults();
     },
     '$route.query.strategy'() {
@@ -452,6 +493,9 @@ export default {
         if (item.code === 'stop_pct') {
           this.form.stop_pct = item.default;
         }
+        if (item.code === 'trade_side') {
+          this.form.trade_side = String(item.default);
+        }
       });
     },
     async onSubmit(event) {
@@ -461,7 +505,8 @@ export default {
       }
       this.submitting = true;
       this.errorMessage = '';
-      const parameters = this.strategyKind === 'breakout'
+      const closeExtreme = this.strategyKind === 'breakout' || this.strategyKind === 'breakdown';
+      const parameters = closeExtreme
         ? {
           lookback: Number(this.form.lookback),
           exit_lookback: Number(this.form.exit_lookback),
@@ -473,8 +518,11 @@ export default {
           direction: Number(this.form.direction),
           amount: Number(this.form.amount),
         };
+      if (this.strategyKind === 'breakdown') {
+        parameters.trade_side = this.form.trade_side;
+      }
       if (
-        this.strategyKind === 'breakout'
+        closeExtreme
         && this.form.stop_pct !== ''
         && this.form.stop_pct !== null
       ) {

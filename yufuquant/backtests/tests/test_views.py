@@ -3,7 +3,11 @@ from pathlib import Path
 from typing import Any, List, TypedDict
 
 from backtests.models import Backtest
-from backtests.sample import BREAKOUT_SAMPLE_CANDLES, SAMPLE_CANDLES
+from backtests.sample import (
+    BREAKDOWN_SAMPLE_CANDLES,
+    BREAKOUT_SAMPLE_CANDLES,
+    SAMPLE_CANDLES,
+)
 from backtests.tests.factories import BacktestFactory
 from django.contrib.auth import get_user_model
 from freezegun import freeze_time
@@ -356,6 +360,74 @@ class BacktestViewSetTestCase(APITestCase):
         self.response_400(response)
         self.assertIn("parameters", response.data)
         self.assertEqual(Backtest.objects.count(), 0)
+
+    def _breakdown_specification(self):
+        path = (
+            Path(__file__).resolve().parents[2]
+            / "scripts"
+            / "fake"
+            / "close-breakdown-specification.json"
+        )
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_create_breakdown_uses_breakdown_sample(self):
+        strategy = Strategy.objects.create(
+            name="跌破策略",
+            specification=self._breakdown_specification(),
+        )
+        self._login_admin()
+        response = self.post(
+            self.list_url,
+            data={
+                "strategy": strategy.pk,
+                "pair": "ETHUSDT",
+                "initial_capital": 10000,
+                "parameters": {
+                    "lookback": 3,
+                    "exit_lookback": 2,
+                    "amount": 1,
+                    "trade_side": "short",
+                },
+            },
+        )
+        self.response_201(response)
+        self.assertEqual(response.data["candles"], BREAKDOWN_SAMPLE_CANDLES)
+        self.assertNotEqual(response.data["candles"], BREAKOUT_SAMPLE_CANDLES)
+        result = response.data["result"]
+        self.assertEqual(result["price_source"], "sample")
+        self.assertEqual(result["fill_rule"], "triggering_close")
+        self.assertEqual(result["total_pnl"], 1)
+        self.assertEqual(result["trade_count"], 1)
+        self.assertEqual(result["trades"][0]["side"], "short")
+        self.assertEqual(result["trades"][0]["opened_at"], "2024-03-04T00:00:00Z")
+        self.assertEqual(result["trades"][0]["closed_at"], "2024-03-07T00:00:00Z")
+        self.assertEqual(result["trades"][0]["entry_price"], 97)
+        self.assertEqual(result["trades"][0]["exit_price"], 96)
+        self.assertEqual(result["trades"][0]["pnl"], 1)
+
+    def test_create_breakdown_uses_spec_default_side(self):
+        strategy = Strategy.objects.create(
+            name="跌破策略",
+            specification=self._breakdown_specification(),
+        )
+        self._login_admin()
+        response = self.post(
+            self.list_url,
+            data={
+                "strategy": strategy.pk,
+                "pair": "ETHUSDT",
+                "initial_capital": 10000,
+                "parameters": {
+                    "lookback": 3,
+                    "exit_lookback": 2,
+                    "amount": 1,
+                },
+            },
+        )
+        self.response_201(response)
+        self.assertEqual(response.data["result"]["total_pnl"], 1)
+        self.assertEqual(response.data["result"]["trades"][0]["side"], "short")
+        self.assertEqual(response.data["parameters"]["trade_side"], "short")
 
     def test_update_and_delete_are_not_allowed(self):
         backtest = BacktestFactory()
