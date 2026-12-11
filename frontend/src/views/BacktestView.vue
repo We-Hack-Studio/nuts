@@ -19,7 +19,7 @@
               </b-form-select>
             </b-form-group>
             <b-alert :show="Boolean(form.strategy) && !runnable" variant="warning">
-              该策略规范无法回测。控制台回测运行指定价格策略（入场价格、出场价格、方向、数量）、收盘突破策略（回看根数、出场回看、数量）或收盘跌破策略（回看根数、出场回看、数量、方向）。
+              该策略规范无法回测。控制台回测运行指定价格策略（入场价格、出场价格、方向、数量）、收盘突破策略（回看根数、出场回看、数量）、收盘跌破策略（回看根数、出场回看、数量、方向）或收盘反向策略（回看根数、出场回看、数量、方向）。
             </b-alert>
             <b-form-group label="交易对：" label-for="id_pair">
               <b-form-input id="id_pair" v-model="form.pair" type="text" required></b-form-input>
@@ -73,7 +73,8 @@
                 ></b-form-input>
               </b-form-group>
             </template>
-            <template v-else-if="strategyKind === 'breakout' || strategyKind === 'breakdown'">
+            <template v-else-if="strategyKind === 'breakout' || strategyKind === 'breakdown' || strategyKind === 'fade'">
+              <p v-if="strategyKind === 'fade'" class="text-muted">收盘反向</p>
               <b-form-group label="回看根数：" label-for="id_lookback">
                 <b-form-input
                     id="id_lookback"
@@ -111,7 +112,7 @@
                 ></b-form-input>
               </b-form-group>
               <b-form-group
-                  v-if="strategyKind === 'breakdown'"
+                  v-if="strategyKind === 'breakdown' || strategyKind === 'fade'"
                   label="方向："
                   label-for="id_trade_side"
               >
@@ -221,14 +222,21 @@ function kindFromStrategy(strategy) {
   const limit = LIMIT_CODES.every(code => codes.includes(code));
   const breakout = BREAKOUT_CODES.every(code => codes.includes(code));
   const tradeSide = codes.includes('trade_side');
-  if (limit && (breakout || tradeSide)) {
+  const fade = codes.includes('fade');
+  if (limit && (breakout || tradeSide || fade)) {
     return '';
   }
   if (tradeSide && !breakout) {
     return '';
   }
+  if (fade && !breakout) {
+    return '';
+  }
   if (limit) {
     return 'limit';
+  }
+  if (fade && breakout) {
+    return 'fade';
   }
   if (breakout && tradeSide) {
     return 'breakdown';
@@ -505,7 +513,9 @@ export default {
       }
       this.submitting = true;
       this.errorMessage = '';
-      const closeExtreme = this.strategyKind === 'breakout' || this.strategyKind === 'breakdown';
+      const closeExtreme = this.strategyKind === 'breakout'
+        || this.strategyKind === 'breakdown'
+        || this.strategyKind === 'fade';
       const parameters = closeExtreme
         ? {
           lookback: Number(this.form.lookback),
@@ -518,8 +528,11 @@ export default {
           direction: Number(this.form.direction),
           amount: Number(this.form.amount),
         };
-      if (this.strategyKind === 'breakdown') {
+      if (this.strategyKind === 'breakdown' || this.strategyKind === 'fade') {
         parameters.trade_side = this.form.trade_side;
+      }
+      if (this.strategyKind === 'fade') {
+        parameters.fade = 'close';
       }
       if (
         closeExtreme

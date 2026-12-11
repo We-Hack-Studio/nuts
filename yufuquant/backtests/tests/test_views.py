@@ -6,6 +6,7 @@ from backtests.models import Backtest
 from backtests.sample import (
     BREAKDOWN_SAMPLE_CANDLES,
     BREAKOUT_SAMPLE_CANDLES,
+    FADE_SAMPLE_CANDLES,
     SAMPLE_CANDLES,
 )
 from backtests.tests.factories import BacktestFactory
@@ -428,6 +429,93 @@ class BacktestViewSetTestCase(APITestCase):
         self.assertEqual(response.data["result"]["total_pnl"], 1)
         self.assertEqual(response.data["result"]["trades"][0]["side"], "short")
         self.assertEqual(response.data["parameters"]["trade_side"], "short")
+
+    def _fade_specification(self):
+        path = (
+            Path(__file__).resolve().parents[2]
+            / "scripts"
+            / "fake"
+            / "close-fade-specification.json"
+        )
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_create_fade_uses_fade_sample(self):
+        strategy = Strategy.objects.create(
+            name="回归策略",
+            specification=self._fade_specification(),
+        )
+        self._login_admin()
+        response = self.post(
+            self.list_url,
+            data={
+                "strategy": strategy.pk,
+                "pair": "BTCUSDT",
+                "initial_capital": 10000,
+                "parameters": {
+                    "lookback": 3,
+                    "exit_lookback": 2,
+                    "amount": 1,
+                },
+            },
+        )
+        self.response_201(response)
+        self.assertEqual(response.data["candles"], FADE_SAMPLE_CANDLES)
+        self.assertNotEqual(response.data["candles"], SAMPLE_CANDLES)
+        result = response.data["result"]
+        self.assertEqual(result["price_source"], "sample")
+        self.assertEqual(result["fill_rule"], "triggering_close")
+        self.assertEqual(result["total_pnl"], 4)
+        self.assertEqual(result["final_equity"], 10004)
+        self.assertEqual(result["trade_count"], 1)
+        self.assertIsNone(result["open_position"])
+        trade = result["trades"][0]
+        self.assertEqual(trade["side"], "long")
+        self.assertEqual(trade["opened_at"], "2024-04-04T00:00:00Z")
+        self.assertEqual(trade["closed_at"], "2024-04-06T00:00:00Z")
+        self.assertEqual(trade["entry_price"], 99)
+        self.assertEqual(trade["exit_price"], 103)
+        self.assertEqual(trade["pnl"], 4)
+        self.assertEqual(response.data["parameters"]["trade_side"], "long")
+        self.assertEqual(response.data["parameters"]["fade"], "close")
+        stored = Backtest.objects.get()
+        self.assertEqual(stored.parameters["trade_side"], "long")
+        self.assertEqual(stored.parameters["fade"], "close")
+        self.assertEqual(stored.result["total_pnl"], 4)
+        self.assertEqual(stored.candles[0]["time"], "2024-04-01T00:00:00Z")
+
+    def test_create_fade_omitted_side_and_fade_use_spec_defaults(self):
+        strategy = Strategy.objects.create(
+            name="回归策略",
+            specification=self._fade_specification(),
+        )
+        self._login_admin()
+        response = self.post(
+            self.list_url,
+            data={
+                "strategy": strategy.pk,
+                "pair": "BTCUSDT",
+                "initial_capital": 10000,
+                "parameters": {
+                    "lookback": 3,
+                    "exit_lookback": 2,
+                    "amount": 1,
+                },
+            },
+        )
+        self.response_201(response)
+        self.assertEqual(response.data["candles"], FADE_SAMPLE_CANDLES)
+        result = response.data["result"]
+        self.assertEqual(result["price_source"], "sample")
+        self.assertEqual(result["total_pnl"], 4)
+        self.assertEqual(result["final_equity"], 10004)
+        self.assertEqual(result["trade_count"], 1)
+        trade = result["trades"][0]
+        self.assertEqual(trade["side"], "long")
+        self.assertEqual(trade["entry_price"], 99)
+        self.assertEqual(trade["exit_price"], 103)
+        self.assertEqual(trade["pnl"], 4)
+        self.assertEqual(response.data["parameters"]["trade_side"], "long")
+        self.assertEqual(response.data["parameters"]["fade"], "close")
 
     def test_update_and_delete_are_not_allowed(self):
         backtest = BacktestFactory()

@@ -5,6 +5,7 @@ from pathlib import Path
 from backtests.engine import (
     KIND_BREAKDOWN,
     KIND_BREAKOUT,
+    KIND_FADE,
     KIND_LIMIT,
     BacktestError,
     run_backtest,
@@ -14,6 +15,7 @@ from backtests.engine import (
 from backtests.sample import (
     BREAKDOWN_SAMPLE_CANDLES,
     BREAKOUT_SAMPLE_CANDLES,
+    FADE_SAMPLE_CANDLES,
     SAMPLE_CANDLES,
 )
 
@@ -403,6 +405,28 @@ class CloseBreakoutEngineTest(unittest.TestCase):
                 )
             )
         )
+        self.assertTrue(
+            strategy_is_runnable(spec(["lookback", "exit_lookback", "amount", "fade"]))
+        )
+        self.assertTrue(
+            strategy_is_runnable(
+                spec(
+                    [
+                        "lookback",
+                        "exit_lookback",
+                        "amount",
+                        "trade_side",
+                        "fade",
+                    ]
+                )
+            )
+        )
+        self.assertFalse(strategy_is_runnable(spec(["fade"])))
+        self.assertFalse(
+            strategy_is_runnable(
+                spec(["entry_price", "exit_price", "direction", "amount", "fade"])
+            )
+        )
 
     def test_close_breakout_spec_file(self):
         path = (
@@ -663,6 +687,25 @@ class CloseBreakdownEngineTest(unittest.TestCase):
         )
         self.assertIsNone(strategy_kind(mixed))
         self.assertFalse(strategy_is_runnable(mixed))
+        fade = spec(["lookback", "exit_lookback", "amount", "fade"])
+        self.assertEqual(strategy_kind(fade), KIND_FADE)
+        self.assertTrue(strategy_is_runnable(fade))
+        fade_with_side = spec(
+            ["lookback", "exit_lookback", "amount", "trade_side", "fade"]
+        )
+        self.assertEqual(strategy_kind(fade_with_side), KIND_FADE)
+        fade_with_stop = spec(
+            ["lookback", "exit_lookback", "amount", "stop_pct", "fade"]
+        )
+        self.assertEqual(strategy_kind(fade_with_stop), KIND_FADE)
+        self.assertIsNone(strategy_kind(spec(["fade"])))
+        self.assertFalse(strategy_is_runnable(spec(["fade"])))
+        self.assertIsNone(strategy_kind(spec(["fade", "trade_side"])))
+        limit_and_fade = spec(
+            ["entry_price", "exit_price", "direction", "amount", "fade"]
+        )
+        self.assertIsNone(strategy_kind(limit_and_fade))
+        self.assertFalse(strategy_is_runnable(limit_and_fade))
 
     def test_close_breakdown_spec_file(self):
         path = (
@@ -695,5 +738,318 @@ class CloseBreakdownEngineTest(unittest.TestCase):
         for item in specification["parameters"]:
             expected = {"code", "name", "type", "description", "default", "editable"}
             if item["code"] == "trade_side":
+                expected.add("items")
+            self.assertEqual(set(item), expected)
+
+
+def _fade(
+    lookback=2,
+    exit_lookback=2,
+    amount=1,
+    stop_pct=None,
+    include_stop=False,
+    trade_side="long",
+    fade="close",
+):
+    parameters = {
+        "lookback": lookback,
+        "exit_lookback": exit_lookback,
+        "amount": amount,
+        "trade_side": trade_side,
+        "fade": fade,
+    }
+    if include_stop or stop_pct is not None:
+        parameters["stop_pct"] = stop_pct
+    return parameters
+
+
+class CloseFadeEngineTest(unittest.TestCase):
+    def test_long_round_trip(self):
+        candles = _bars([10, 11, 8, 7, 12])
+        cases = [_fade()]
+        omitted = _fade()
+        del omitted["trade_side"]
+        cases.append(omitted)
+        empty = _fade()
+        empty["trade_side"] = ""
+        cases.append(empty)
+        null_side = _fade()
+        null_side["trade_side"] = None
+        cases.append(null_side)
+
+        for parameters in cases:
+            with self.subTest(trade_side=parameters.get("trade_side", "omitted")):
+                normalized, _, result = _run(parameters, candles)
+                self.assertEqual(normalized["trade_side"], "long")
+                self.assertEqual(normalized["fade"], "close")
+                self.assertEqual(result["fill_rule"], "triggering_close")
+                self.assertEqual(result["trade_count"], 1)
+                self.assertEqual(result["total_pnl"], 4)
+                self.assertIsNone(result["open_position"])
+                self.assertEqual(
+                    result["trades"],
+                    [
+                        {
+                            "opened_at": "t2",
+                            "closed_at": "t4",
+                            "side": "long",
+                            "entry_price": 8,
+                            "exit_price": 12,
+                            "amount": 1,
+                            "pnl": 4,
+                        }
+                    ],
+                )
+
+    def test_short_round_trip(self):
+        normalized, _, result = _run(
+            _fade(trade_side="short"),
+            _bars([10, 9, 8, 12, 11, 7]),
+        )
+
+        self.assertEqual(normalized["trade_side"], "short")
+        self.assertEqual(normalized["fade"], "close")
+        self.assertEqual(result["fill_rule"], "triggering_close")
+        self.assertEqual(result["trade_count"], 1)
+        self.assertEqual(result["total_pnl"], 5)
+        self.assertIsNone(result["open_position"])
+        self.assertEqual(
+            result["trades"],
+            [
+                {
+                    "opened_at": "t3",
+                    "closed_at": "t5",
+                    "side": "short",
+                    "entry_price": 12,
+                    "exit_price": 7,
+                    "amount": 1,
+                    "pnl": 5,
+                }
+            ],
+        )
+
+    def test_sample_series_round_trip(self):
+        self.assertEqual(
+            [(bar["time"], bar["close"]) for bar in FADE_SAMPLE_CANDLES],
+            [
+                ("2024-04-01T00:00:00Z", 100),
+                ("2024-04-02T00:00:00Z", 101),
+                ("2024-04-03T00:00:00Z", 102),
+                ("2024-04-04T00:00:00Z", 99),
+                ("2024-04-05T00:00:00Z", 98),
+                ("2024-04-06T00:00:00Z", 103),
+                ("2024-04-07T00:00:00Z", 102),
+            ],
+        )
+        _, _, result = _run(
+            _fade(lookback=3, exit_lookback=2),
+            FADE_SAMPLE_CANDLES,
+        )
+        self.assertEqual(result["fill_rule"], "triggering_close")
+        self.assertEqual(result["trade_count"], 1)
+        self.assertEqual(result["total_pnl"], 4)
+        self.assertEqual(result["final_equity"], 10004)
+        self.assertIsNone(result["open_position"])
+        trade = result["trades"][0]
+        self.assertEqual(trade["opened_at"], "2024-04-04T00:00:00Z")
+        self.assertEqual(trade["closed_at"], "2024-04-06T00:00:00Z")
+        self.assertEqual(trade["entry_price"], 99)
+        self.assertEqual(trade["exit_price"], 103)
+        self.assertEqual(trade["pnl"], 4)
+        self.assertEqual(trade["side"], "long")
+
+    def test_equal_low_does_not_enter_long(self):
+        _, _, result = _run(_fade(), _bars([5, 4, 4]))
+
+        self.assertEqual(result["trade_count"], 0)
+        self.assertIsNone(result["open_position"])
+
+    def test_equal_high_does_not_exit_long(self):
+        _, _, result = _run(_fade(lookback=1, exit_lookback=1), _bars([10, 9, 9]))
+
+        self.assertEqual(result["trade_count"], 0)
+        self.assertEqual(result["open_position"]["side"], "long")
+        self.assertEqual(result["open_position"]["entry_price"], 9)
+
+    def test_long_stop_fills_at_the_triggering_close(self):
+        _, _, result = _run(
+            _fade(lookback=1, exit_lookback=50, stop_pct=10, include_stop=True),
+            _bars([110, 100, 90]),
+        )
+
+        self.assertEqual(result["trade_count"], 1)
+        self.assertEqual(result["fill_rule"], "triggering_close")
+        trade = result["trades"][0]
+        self.assertEqual(trade["side"], "long")
+        self.assertEqual(trade["entry_price"], 100)
+        self.assertEqual(trade["exit_price"], 90)
+        self.assertEqual(trade["pnl"], -10)
+        self.assertEqual(result["open_position"]["side"], "long")
+        self.assertEqual(result["open_position"]["entry_price"], 90)
+        self.assertEqual(result["open_position"]["opened_at"], "t2")
+
+    def test_long_stop_beyond_the_level_still_fills_at_the_close(self):
+        _, _, result = _run(
+            _fade(lookback=1, exit_lookback=50, stop_pct=10, include_stop=True),
+            _bars([110, 100, 80]),
+        )
+
+        trade = result["trades"][0]
+        self.assertEqual(trade["exit_price"], 80)
+        self.assertEqual(trade["pnl"], -20)
+
+    def test_short_stop_fills_at_the_triggering_close(self):
+        _, _, result = _run(
+            _fade(
+                lookback=1,
+                exit_lookback=50,
+                stop_pct=10,
+                include_stop=True,
+                trade_side="short",
+            ),
+            _bars([90, 100, 110]),
+        )
+
+        self.assertEqual(result["trade_count"], 1)
+        self.assertEqual(result["fill_rule"], "triggering_close")
+        trade = result["trades"][0]
+        self.assertEqual(trade["side"], "short")
+        self.assertEqual(trade["entry_price"], 100)
+        self.assertEqual(trade["exit_price"], 110)
+        self.assertEqual(trade["pnl"], -10)
+        self.assertEqual(result["open_position"]["side"], "short")
+        self.assertEqual(result["open_position"]["entry_price"], 110)
+        self.assertEqual(result["open_position"]["opened_at"], "t2")
+
+    def test_missing_stop_leaves_the_long_open(self):
+        candles = _bars([110, 100, 90])
+        cases = (
+            _fade(lookback=1, exit_lookback=50),
+            _fade(lookback=1, exit_lookback=50, include_stop=True),
+            _fade(lookback=1, exit_lookback=50, stop_pct="", include_stop=True),
+        )
+        for parameters in cases:
+            with self.subTest(stop_pct=parameters.get("stop_pct", "omitted")):
+                normalized, _, result = _run(parameters, candles)
+                self.assertNotIn("stop_pct", normalized)
+                self.assertEqual(result["trade_count"], 0)
+                self.assertEqual(result["open_position"]["side"], "long")
+                self.assertEqual(result["open_position"]["entry_price"], 100)
+
+    def test_prefix_shorter_than_lookback_does_not_enter(self):
+        _, _, result = _run(_fade(lookback=3), _bars([10, 9, 8]))
+
+        self.assertEqual(result["trade_count"], 0)
+        self.assertIsNone(result["open_position"])
+
+    def test_long_entry_is_skipped_without_enough_capital(self):
+        _, _, result = _run(
+            _fade(lookback=1, exit_lookback=1),
+            _bars([13, 12]),
+            capital=10,
+        )
+
+        self.assertEqual(result["skipped_entries"], 1)
+        self.assertEqual(result["trade_count"], 0)
+        self.assertIsNone(result["open_position"])
+        self.assertEqual(result["final_equity"], 10)
+
+    def test_short_opens_when_capital_is_1(self):
+        _, _, result = _run(
+            _fade(lookback=1, exit_lookback=1, trade_side="short"),
+            _bars([10, 12]),
+            capital=1,
+        )
+
+        self.assertEqual(result["skipped_entries"], 0)
+        self.assertEqual(result["open_position"]["side"], "short")
+        self.assertEqual(result["open_position"]["entry_price"], 12)
+
+    def test_without_fade_key_stays_long_breakout(self):
+        normalized, _, result = _run(
+            {"lookback": 1, "exit_lookback": 1, "amount": 1},
+            _bars([10, 11, 9]),
+        )
+
+        self.assertNotIn("fade", normalized)
+        self.assertNotIn("trade_side", normalized)
+        self.assertEqual(result["fill_rule"], "triggering_close")
+        self.assertEqual(result["trade_count"], 1)
+        trade = result["trades"][0]
+        self.assertEqual(trade["side"], "long")
+        self.assertEqual(trade["entry_price"], 11)
+        self.assertEqual(trade["exit_price"], 9)
+        self.assertEqual(trade["opened_at"], "t1")
+        self.assertEqual(trade["closed_at"], "t2")
+
+    def test_rejects_bad_fade_and_mixed_entry_price(self):
+        candles = _bars([10, 9, 8])
+        for value in (None, "", True, 1, "fade"):
+            with self.subTest(fade=value):
+                parameters = _fade()
+                parameters["fade"] = value
+                with self.assertRaises(BacktestError) as error:
+                    _run(parameters, candles)
+                self.assertEqual(error.exception.field, "parameters")
+
+        with self.assertRaises(BacktestError) as mixed:
+            _run({"entry_price": 100, "fade": "close"}, candles)
+        self.assertEqual(mixed.exception.field, "parameters")
+        self.assertEqual(str(mixed.exception), "参数不能同时包含限价字段和突破字段")
+
+    def test_close_fade_spec_file(self):
+        path = (
+            Path(__file__).resolve().parents[2]
+            / "scripts"
+            / "fake"
+            / "close-fade-specification.json"
+        )
+        specification = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(specification["specificationVersion"], "v1.0")
+        self.assertEqual(strategy_kind(specification), KIND_FADE)
+        self.assertTrue(strategy_is_runnable(specification))
+        self.assertEqual(
+            specification["description"],
+            "收盘价创近期新低时做多，创近期新高或触及止损时平仓。"
+            "trade_side 为 short 时收盘价创近期新高做空，创近期新低或触及止损时买回。",
+        )
+        by_code = {item["code"]: item for item in specification["parameters"]}
+        self.assertEqual(
+            list(by_code),
+            ["lookback", "exit_lookback", "amount", "stop_pct", "trade_side", "fade"],
+        )
+        self.assertEqual(by_code["lookback"]["default"], 3)
+        self.assertEqual(by_code["exit_lookback"]["default"], 2)
+        self.assertIn("新高", by_code["exit_lookback"]["description"])
+        self.assertEqual(by_code["amount"]["default"], 1)
+        self.assertIsNone(by_code["stop_pct"]["default"])
+        self.assertIn("省略", by_code["stop_pct"]["description"])
+        self.assertIn("null", by_code["stop_pct"]["description"])
+        self.assertEqual(by_code["trade_side"]["default"], "long")
+        self.assertEqual(by_code["trade_side"]["type"], "enum")
+        self.assertEqual(
+            by_code["trade_side"]["description"],
+            "long 表示收盘创新低做多，short 表示收盘创新高做空。",
+        )
+        self.assertEqual(
+            by_code["trade_side"]["items"],
+            [
+                {"value": "long", "display": "做多"},
+                {"value": "short", "display": "做空"},
+            ],
+        )
+        self.assertEqual(by_code["fade"]["default"], "close")
+        self.assertEqual(by_code["fade"]["type"], "enum")
+        self.assertEqual(
+            by_code["fade"]["description"],
+            "close 表示收盘价创极值后反向开仓。",
+        )
+        self.assertEqual(
+            by_code["fade"]["items"],
+            [{"value": "close", "display": "收盘反向"}],
+        )
+        for item in specification["parameters"]:
+            expected = {"code", "name", "type", "description", "default", "editable"}
+            if item["code"] in ("trade_side", "fade"):
                 expected.add("items")
             self.assertEqual(set(item), expected)

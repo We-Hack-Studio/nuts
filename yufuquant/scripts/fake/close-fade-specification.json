@@ -1,0 +1,70 @@
+{
+  "specificationVersion": "v1.0",
+  "description": "收盘价创近期新低时做多，创近期新高或触及止损时平仓。trade_side 为 short 时收盘价创近期新高做空，创近期新低或触及止损时买回。",
+  "parameters": [
+    {
+      "code": "lookback",
+      "name": "回看根数",
+      "type": "integer",
+      "description": "入场比较的前序收盘价根数，必须是大于 0 的整数。当前 K 线不计入窗口。",
+      "default": 3,
+      "editable": true
+    },
+    {
+      "code": "exit_lookback",
+      "name": "出场回看",
+      "type": "integer",
+      "description": "按新高出场时比较的前序收盘价根数，必须是大于 0 的整数。当前 K 线不计入窗口。",
+      "default": 2,
+      "editable": true
+    },
+    {
+      "code": "amount",
+      "name": "数量",
+      "type": "float",
+      "description": "订单数量，必须 >0",
+      "default": 1,
+      "editable": true
+    },
+    {
+      "code": "stop_pct",
+      "name": "止损百分比",
+      "type": "float",
+      "description": "止损百分比。省略或 null 表示不止损。",
+      "default": null,
+      "editable": true
+    },
+    {
+      "code": "trade_side",
+      "name": "方向",
+      "type": "enum",
+      "description": "long 表示收盘创新低做多，short 表示收盘创新高做空。",
+      "default": "long",
+      "editable": true,
+      "items": [
+        {
+          "value": "long",
+          "display": "做多"
+        },
+        {
+          "value": "short",
+          "display": "做空"
+        }
+      ]
+    },
+    {
+      "code": "fade",
+      "name": "反向",
+      "type": "enum",
+      "description": "close 表示收盘价创极值后反向开仓。",
+      "default": "close",
+      "editable": true,
+      "items": [
+        {
+          "value": "close",
+          "display": "收盘反向"
+        }
+      ]
+    }
+  ]
+}

@@ -107,11 +107,11 @@
 }
 ```
 
-示例文件 `yufuquant/scripts/fake/strategy-specification.json` 是指定价格策略。示例文件 `yufuquant/scripts/fake/close-breakout-specification.json` 是只做多的收盘突破策略。示例文件 `yufuquant/scripts/fake/close-breakdown-specification.json` 是只做空的收盘跌破策略。
+示例文件 `yufuquant/scripts/fake/strategy-specification.json` 是指定价格策略。示例文件 `yufuquant/scripts/fake/close-breakout-specification.json` 是只做多的收盘突破策略。示例文件 `yufuquant/scripts/fake/close-breakdown-specification.json` 是只做空的收盘跌破策略。示例文件 `yufuquant/scripts/fake/close-fade-specification.json` 是收盘反向策略。
 
 ## 控制台回测
 
-控制台用策略参数做回测，不另建一套策略语言，也不连接交易所。可运行的规范是指定价格、收盘突破或收盘跌破。规范有 `lookback`、`exit_lookback` 和 `amount`，没有 `trade_side` 时，是收盘突破。再加上 `trade_side` 时，是收盘跌破。`lookback`、`exit_lookback`、`amount` 或 `trade_side` 与 `entry_price`、`exit_price`、`direction` 同时出现时不能回测。只有 `trade_side`、没有 `lookback`、`exit_lookback` 和 `amount` 时也不能回测。
+控制台用策略参数做回测，不另建一套策略语言，也不连接交易所。可运行的规范是指定价格、收盘突破、收盘跌破或收盘反向。规范有 `lookback`、`exit_lookback` 和 `amount`，没有 `trade_side`、也没有 `fade` 时，是收盘突破。有 `trade_side`，同时有 `lookback`、`exit_lookback` 和 `amount`，没有 `fade` 时，仍是收盘跌破。有 `fade`，并且有 `lookback`、`exit_lookback` 和 `amount` 时，是收盘反向，包括同时有 `trade_side`。`lookback`、`exit_lookback`、`amount`、`trade_side` 或 `fade` 与 `entry_price`、`exit_price`、`direction` 同时出现时不能回测。只有 `trade_side` 或只有 `fade`，没有 `lookback`、`exit_lookback` 和 `amount` 时也不能回测。
 
 策略参数里要有 `entry_price`、`exit_price`、`direction` 和 `amount`。`direction` 为 `1` 时做多：收盘价小于等于入场价时按入场价买入，之后收盘价大于等于出场价时按出场价卖出。`direction` 为 `-1` 时做空，两个比较方向相反。同一笔回测可以在平仓后再次进场。
 
@@ -174,7 +174,7 @@
 
 ### 收盘跌破
 
-收盘跌破是收盘突破的做空镜像。示例文件 v1 只做空。参数编码是 `lookback`、`exit_lookback`、`amount` 和 `trade_side`。`stop_pct` 可以省略。没有 `trade_side` 的 `lookback`、`exit_lookback`、`amount` 仍是只做多的收盘突破。加上 `trade_side` 后是收盘跌破。这些编码和 `entry_price`、`exit_price`、`direction` 同时出现时不能回测。
+收盘跌破是收盘突破的做空镜像。示例文件 v1 只做空。参数编码是 `lookback`、`exit_lookback`、`amount` 和 `trade_side`。`stop_pct` 可以省略。没有 `trade_side`、也没有 `fade` 的 `lookback`、`exit_lookback`、`amount` 仍是只做多的收盘突破。加上 `trade_side`、没有 `fade` 时是收盘跌破。有 `fade` 时是收盘反向。这些编码和 `entry_price`、`exit_price`、`direction` 同时出现时不能回测。
 
 请求参数里 `trade_side` 为 `short` 时做空。省略、null、空字符串或 `long` 按做多规则进场和出场，保存下来的参数里没有 `trade_side`。创建回测时先并入规范默认值。示例文件的默认值是 `short`，请求不带该字段时仍做空。
 
@@ -236,6 +236,99 @@
         {
           "value": "short",
           "display": "做空"
+        }
+      ]
+    }
+  ]
+}
+```
+
+### 收盘反向
+
+收盘反向在收盘价创近期极值时反向开仓。参数编码是 `lookback`、`exit_lookback`、`amount` 和 `fade`。`trade_side` 和 `stop_pct` 可以同时出现。有 `fade`，并且有 `lookback`、`exit_lookback` 和 `amount` 时，是收盘反向，包括同时有 `trade_side`。有 `trade_side`、`lookback`、`exit_lookback` 和 `amount`，没有 `fade` 时，仍是收盘跌破。这些编码和 `entry_price`、`exit_price`、`direction` 同时出现时不能回测。只有 `fade`，没有 `lookback`、`exit_lookback` 和 `amount` 时也不能回测。
+
+`fade` 的运行值只能是 `close`。请求里没有 `fade` 时，不是收盘反向。`fade` 不是 `close` 时，回测拒绝参数。`null`、空字符串、`true`、`1` 和字符串 `fade` 都不是合法值。
+
+`trade_side` 为 `long`，或省略、为 null、为空字符串时，做多。`short` 时做空。保存下来的参数始终包含 `trade_side`。做多保存为 `long`。创建回测时先并入规范默认值。示例文件的 `trade_side` 默认是 `long`，`fade` 默认是 `close`。请求不带这两个字段时，仍按收盘反向做多。
+
+当前这根 K 线的收盘价不进入比较窗口。`lookback` 和 `exit_lookback` 是大于 0 的整数。下标 `i` 满足 `i >= lookback` 才允许进场。下标 `i` 满足 `i >= exit_lookback` 才允许按极值出场。前面不够长的部分不是错误，也不产生信号。止损不受出场回看长度限制。下标小于 `exit_lookback` 时，止损仍可以出场。
+
+做多时空仓且收盘价小于前 `lookback` 根收盘价的最小值时，按该收盘价买入 `amount`。等于最小值不进场。持仓且收盘价大于前 `exit_lookback` 根收盘价的最大值时，按该收盘价卖出。等于最大值不出场。
+
+做空时空仓且收盘价大于前 `lookback` 根收盘价的最大值时，按该收盘价卖出 `amount`。等于最大值不进场。持仓且收盘价小于前 `exit_lookback` 根收盘价的最小值时，按该收盘价买回。等于最小值不出场。
+
+`stop_pct` 省略、为 null 或空字符串时不止损。填写时它是大于 0 的百分比。做多止损价是入场价乘以 `1 - stop_pct / 100`。收盘价小于等于止损价时按该收盘价卖出。做空止损价是入场价乘以 `1 + stop_pct / 100`。收盘价大于等于止损价时按该收盘价买回。两种方向都按触发信号的收盘价成交。
+
+同一根 K 线先判断出场，再判断进场。结果里的 `fill_rule` 是 `triggering_close`。做多盈亏是出场价减入场价，再乘以 `amount`。做空盈亏是入场价减出场价，再乘以 `amount`。做多时现金不足以按收盘价买入 `amount` 则跳过进场。做空不检查现金。
+
+请求没有带 K 线时，收盘反向使用另一组内置样例。`lookback` 为 3、`exit_lookback` 为 2、`amount` 为 1、`trade_side` 为 `long`、`fade` 为 `close` 且不止损时，样例在 2024-04-04 以 99 进场，在 2024-04-06 以 103 出场，盈亏为 4。`final_equity` 为 10004。`trade_count` 为 1。`open_position` 为空。`price_source` 为 `sample`。
+
+```json
+{
+  "specificationVersion": "v1.0",
+  "description": "收盘价创近期新低时做多，创近期新高或触及止损时平仓。trade_side 为 short 时收盘价创近期新高做空，创近期新低或触及止损时买回。",
+  "parameters": [
+    {
+      "code": "lookback",
+      "name": "回看根数",
+      "type": "integer",
+      "description": "入场比较的前序收盘价根数，必须是大于 0 的整数。当前 K 线不计入窗口。",
+      "default": 3,
+      "editable": true
+    },
+    {
+      "code": "exit_lookback",
+      "name": "出场回看",
+      "type": "integer",
+      "description": "按新高出场时比较的前序收盘价根数，必须是大于 0 的整数。当前 K 线不计入窗口。",
+      "default": 2,
+      "editable": true
+    },
+    {
+      "code": "amount",
+      "name": "数量",
+      "type": "float",
+      "description": "订单数量，必须 >0",
+      "default": 1,
+      "editable": true
+    },
+    {
+      "code": "stop_pct",
+      "name": "止损百分比",
+      "type": "float",
+      "description": "止损百分比。省略或 null 表示不止损。",
+      "default": null,
+      "editable": true
+    },
+    {
+      "code": "trade_side",
+      "name": "方向",
+      "type": "enum",
+      "description": "long 表示收盘创新低做多，short 表示收盘创新高做空。",
+      "default": "long",
+      "editable": true,
+      "items": [
+        {
+          "value": "long",
+          "display": "做多"
+        },
+        {
+          "value": "short",
+          "display": "做空"
+        }
+      ]
+    },
+    {
+      "code": "fade",
+      "name": "反向",
+      "type": "enum",
+      "description": "close 表示收盘价创极值后反向开仓。",
+      "default": "close",
+      "editable": true,
+      "items": [
+        {
+          "value": "close",
+          "display": "收盘反向"
         }
       ]
     }
